@@ -1,7 +1,7 @@
 // Headless balance harness: runs full autopilot matches (and boss fights) in the real game by stepping
 // __pw.game.update(1/60) inside the page with the RAF loop paused, then prints per-species aggregates.
 // Usage: node tools/sim/sim.mjs [--species all|gans,schwan] [--n 3] [--boss 2] [--duels 0] [--patch stats.json] [--code fix.json] [--realtime 0] [--cap 600] [--url http://localhost:5199] [--out .audit/sim]
-//   --duels    1v1 round-robin, N per pair, on the open west path
+//   --duels    1v1 round-robin, N per pair, on the path west of the pond
 //   --n        autopilot matches per player species (match phase only, ends at RULES.koToWin KOs or --cap seconds)
 //   --boss     boss trials per species (fresh match + skipToBoss, ends on boss KO, 3 player deaths or --cap)
 //   --realtime seconds of one real-time RAF sample to compare against the stepped clock (sanity check)
@@ -101,7 +101,7 @@ const runOnce = (spec, mode, cap, opp) => page.evaluate(async ({ spec, mode, cap
     const A = g.player, B = g.actors.find(a => a.team === ti);
     for (const a of g.actors) if (a !== A && a !== B) { a.alive = false; a.respawnT = 1e9; a.model.root.visible = false; }
     for (const p of g.pickups) p.respawnT = 1e9;
-    A.pos.set(-48, 0, 0); B.pos.set(-26, 0, 0);
+    A.pos.set(-15, 0, -20); B.pos.set(-15, 0, 2);
     A.invulnT = B.invulnT = 0;
     duel = { A, B, t0: g.time };
   }
@@ -198,7 +198,7 @@ if (RT > 0) {
 
 const ND = Number(opt('--duels', 0));
 if (ND > 0) {
-  // Round-robin 1v1 on the open west path (22 m apart, no pickups). Row = species A, value = A's win% vs column.
+  // Round-robin 1v1 on the path west of the pond (22 m apart, no pickups). Row = species A, value = A's win% vs column.
   const win = {}, ttk = [];
   for (const a of species) for (const b of ALL) {
     if (a === b || (win[b]?.[a] !== undefined)) continue;

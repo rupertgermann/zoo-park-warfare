@@ -1,5 +1,11 @@
 # Third-party notices
 
+## OpenStreetMap
+
+The shape of the park (border, pond, island and paths) and its surroundings (streets and the footprint of the Eisstadion) in `src/zoopark.js` come from [OpenStreetMap](https://www.openstreetmap.org/copyright). © OpenStreetMap contributors. This data file is available under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). The rest of the game is not affected by that license.
+
+## three.js
+
 The built game (`dist/zoo-park-warfare.html` and the GitHub Pages site) bundles [three.js](https://github.com/mrdoob/three.js), which is distributed under the MIT License:
 
 ```

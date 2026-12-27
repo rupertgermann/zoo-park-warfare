@@ -72,7 +72,7 @@ export function waterTexture() {
   return tex(c, true);
 }
 
-export const SIGN = { fuettern: 0, angeln: 1, imbiss: 2, spiel: 3, rasen: 4, menu: 5 };
+export const SIGN = { fuettern: 0, angeln: 1, imbiss: 2, spiel: 3, rasen: 4, menu: 5, eisstadion: 6 };
 export function signAtlas() {
   const [c, g] = canvas(2048, 1024);
   const font = (px) => `900 ${px}px "Arial Black", Impact, "Helvetica Neue", Arial, sans-serif`;
@@ -130,6 +130,13 @@ export function signAtlas() {
     g.textAlign = 'left'; g.fillText(a, 38, 70 + i * 52);
     g.textAlign = 'right'; g.fillText(b, 474, 70 + i * 52);
   });
+  done();
+  done = cell(SIGN.eisstadion, '#0f3f86', '#ffd23f', 14);
+  g.lineCap = 'round'; g.lineWidth = 15; g.strokeStyle = '#ffd23f';
+  for (const s of [-1, 1]) { g.beginPath(); g.moveTo(256 - s * 92, 34); g.lineTo(256 + s * 62, 104); g.lineTo(256 + s * 104, 104); g.stroke(); }
+  g.fillStyle = '#10131f'; g.beginPath(); g.ellipse(256, 104, 28, 12, 0, 0, 7); g.fill();
+  text('EISSTADION', 256, 158, 100, '#fff', 450, '#08224a');
+  text('an der Brehmstraße', 256, 216, 38, '#ffd23f', 430);
   done();
   return tex(c, false);
 }

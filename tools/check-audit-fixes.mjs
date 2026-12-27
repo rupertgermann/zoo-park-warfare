@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { launch } from './chrome.mjs';
+import { OUTLINE } from '../src/zoopark.js';
 
 const url = pathToFileURL(resolve(process.argv[2] || 'dist/zoo-park-warfare.html')).href;
 const browser = await launch();
@@ -214,16 +215,16 @@ try {
       }
       function lunge(start, end) {
         const { player, ctl } = prep('schwan');
-        player.pos.set(start, 0, -15);
-        ctl.aim.set(end, 0.8, -15);
+        player.pos.set(start, 0, -44.5); // at the playground swing
+        ctl.aim.set(end, 0.8, -44.5);
         game.update(1 / 60, ctl);
         return player.pos.x;
       }
       function spawnShot(x, targetX) {
         const { player, ctl } = prep('sittich');
-        player.pos.set(x, 0, -15);
+        player.pos.set(x, 0, -44.5);
         player.model.root.position.copy(player.pos);
-        ctl.aim.set(targetX, 0.8, -15);
+        ctl.aim.set(targetX, 0.8, -44.5);
         game.update(0, ctl);
         const projectile = game.projectiles[0];
         if (!projectile) throw new Error('No projectile spawned');
@@ -231,59 +232,93 @@ try {
         return { ctl, projectile };
       }
       function shot(start, targetX, height = 0) {
-        const { ctl, projectile } = spawnShot(37, targetX);
+        const { ctl, projectile } = spawnShot(-21, targetX);
         const target = game.actors.find(a => a.team === 1);
         target.alive = true;
-        target.pos.set(targetX, height, -15);
+        target.pos.set(targetX, height, -44.5);
         target.stunT = 5;
         target.invulnT = 0;
-        projectile.pos.set(start, height + target.model.height * 0.5, -15);
+        projectile.pos.set(start, height + target.model.height * 0.5, -44.5);
         projectile.vel.set(40, 0, 0);
         const before = target.hp;
         game.update(0.05, ctl);
         return { before, after: target.hp };
       }
       function nearestShot() {
-        const { ctl, projectile } = spawnShot(30, 40);
+        const { ctl, projectile } = spawnShot(-28, -18);
         const far = game.actors.find(a => a.team === 1);
         const near = game.actors.find(a => a.team === 2);
-        for (const [actor, x] of [[far, 38.4], [near, 37.5]]) {
+        for (const [actor, x] of [[far, -19.6], [near, -20.5]]) {
           actor.alive = true;
-          actor.pos.set(x, 1 - actor.model.height * 0.5, -15);
+          actor.pos.set(x, 1 - actor.model.height * 0.5, -44.5);
           actor.stunT = 5;
           actor.invulnT = 0;
         }
-        projectile.pos.set(36, 1, -15);
+        projectile.pos.set(-22, 1, -44.5);
         projectile.vel.set(60, 0, 0);
         const before = [near.hp, far.hp];
         game.update(0.05, ctl);
         return { before, after: [near.hp, far.hp] };
       }
       function islandShot() {
-        const { ctl, projectile } = spawnShot(37, 44);
-        projectile.pos.set(0.5, -0.12, 2);
+        const { ctl, projectile } = spawnShot(-21, -14);
+        projectile.pos.set(10.28, -0.12, -7.3);
         projectile.vel.set(40, -0.275, 0);
         game.update(0.05, ctl);
         return { active: game.projectiles.includes(projectile), x: projectile.pos.x };
       }
       return {
-        blockedLunge: lunge(38, 44), openLunge: lunge(38, 34),
-        blockedShot: shot(38.3, 40.3), openShot: shot(36.3, 38.3),
-        aboveCover: shot(38.3, 40.3, 4), nearest: nearestShot(), island: islandShot(),
+        blockedLunge: lunge(-20, -14), openLunge: lunge(-20, -24),
+        blockedShot: shot(-19.7, -17.7), openShot: shot(-21.7, -19.7),
+        aboveCover: shot(-19.7, -17.7, 4), nearest: nearestShot(), island: islandShot(),
       };
     });
-    assert.ok(combat.blockedLunge < 38.9, `lunge crossed obstacle: ${combat.blockedLunge}`);
-    assert.ok(combat.openLunge < 37, `open lunge failed: ${combat.openLunge}`);
+    assert.ok(combat.blockedLunge < -19.1, `lunge crossed obstacle: ${combat.blockedLunge}`);
+    assert.ok(combat.openLunge < -21, `open lunge failed: ${combat.openLunge}`);
     assert.equal(combat.blockedShot.after, combat.blockedShot.before, 'shot hit through obstacle');
     assert.ok(combat.openShot.after < combat.openShot.before, 'open shot missed');
     assert.ok(combat.aboveCover.after < combat.aboveCover.before, 'shot above cover missed');
     assert.ok(combat.nearest.after[0] < combat.nearest.before[0], 'shot missed nearest actor');
     assert.equal(combat.nearest.after[1], combat.nearest.before[1], 'shot hit farther actor first');
     assert.equal(combat.island.active, false, 'a shot with both frame endpoints in water still hits the island');
-    assert.ok(Math.abs(combat.island.x - 0.786) < 0.001, 'the shot stops at the first island contact');
+    assert.ok(Math.abs(combat.island.x - 10.566) < 0.001, 'the shot stops at the first island contact');
     assert.deepEqual(errors, []);
     await page.close();
     console.log('PASS blocked and open melee lunges and shots');
+  }
+
+  {
+    const { page, errors } = await openPage();
+    // run and lunge into the border from three areas in 24 directions
+    const ends = await page.evaluate(() => {
+      const { game, app } = __pw, ends = [];
+      app.test = true;
+      __pw.select('schwan');
+      __pw.startMatch();
+      app.paused = true;
+      game.phase = 'match';
+      for (const actor of game.actors.slice(1)) { actor.alive = false; actor.respawnT = 1e6; }
+      const player = game.player;
+      for (const [x, z] of [[-15, -20], [50, -20], [-20, 45]]) for (let i = 0; i < 24; i++) {
+        const wish = player.pos.clone().set(Math.cos(i * Math.PI / 12), 0, Math.sin(i * Math.PI / 12));
+        player.pos.set(x, 0, z);
+        player.vel.set(0, 0, 0);
+        for (let n = 0; n < 900; n++) {
+          game.phaseT = 60;
+          game.update(1 / 60, { wish, aim: player.pos.clone().addScaledVector(wish, 5), jump: false, hold: false, primary: true, special: false });
+        }
+        ends.push([player.pos.x, player.pos.z]);
+      }
+      return ends;
+    });
+    const inside = ([x, z]) => OUTLINE.reduce((odd, [ax, az], i) => {
+      const [bx, bz] = OUTLINE.at(i - 1);
+      return (az > z) !== (bz > z) && x < (bx - ax) * (z - az) / (bz - az) + ax ? !odd : odd;
+    }, false);
+    for (const end of ends) assert.ok(inside(end), `left the park at ${end}`);
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log('PASS the park border holds against running and lunging');
   }
 
   {
@@ -300,10 +335,10 @@ try {
         actor.respawnT = 100;
         actor.stunT = 100;
       }
-      a.pos.set(-42, 0, 0);
-      b.pos.set(-30, 0, 0);
+      a.pos.set(-15, 0, -14);
+      b.pos.set(-15, 0, -2);
       const player = game.player;
-      player.pos.set(-48, 0, 0);
+      player.pos.set(-15, 0, -20);
       player.model.root.position.copy(player.pos);
       const ctl = { wish: player.pos.clone().set(0, 0, 0), aim: a.pos.clone(), primary: false };
       function hit(target, amount) {

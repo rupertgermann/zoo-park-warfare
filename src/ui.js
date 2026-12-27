@@ -37,6 +37,7 @@ export function createUI(root) {
         <button class="go" id="go" data-t="go"></button>
       </footer>
       <p class="drag-hint" data-t="drag"></p>
+      <a class="credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
     </div>
 
     <div class="hud" id="hud" hidden>

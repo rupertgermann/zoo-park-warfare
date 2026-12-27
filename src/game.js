@@ -106,11 +106,8 @@ export function createGame({ scene, park, fx, ui }) {
 
   function placeAtSpawn(a, i = Math.random() * 3) {
     if (g.phase === 'boss') {
-      for (let k = 0; k < 12; k++) {
-        const ang = Math.random() * Math.PI * 2;
-        a.pos.set(Math.cos(ang) * 26, 0, Math.sin(ang) * 22);
-        if (!park.blocked(a.pos.x, a.pos.z, 0.5, a.radius + 0.3) && !park.isWater(a.pos.x, a.pos.z)) break;
-      }
+      const s = pick(park.shoreSpots);
+      a.pos.set(s.x, 0, s.z);
     } else {
       const s = g.spawns[a.team];
       const ang = i * 2.1 + Math.random();
@@ -304,12 +301,9 @@ export function createGame({ scene, park, fx, ui }) {
     const distance = travel.length();
     const step = Math.min(attack.lunge, distance - attack.range * 0.5);
     if (step <= 0) return;
-    const { halfX, halfZ } = park.bounds;
     travel.multiplyScalar(step / distance);
     const wall = park.obstacleHit(a.pos, travel, a.radius);
-    const edgeX = travel.x ? (Math.sign(travel.x) * (halfX - 1) - a.pos.x) / travel.x : Infinity;
-    const edgeZ = travel.z ? (Math.sign(travel.z) * (halfZ - 1) - a.pos.z) / travel.z : Infinity;
-    a.pos.addScaledVector(travel, Math.max(0, Math.min(1, wall - 0.001 / step, edgeX, edgeZ)));
+    a.pos.addScaledVector(travel, Math.max(0, Math.min(1, wall - 0.001 / step)));
   }
 
   function nearestHostile(a, range = Infinity) {
@@ -460,9 +454,7 @@ export function createGame({ scene, park, fx, ui }) {
     a.onGround = a.pos.y <= ground + 0.01;
     if (a.pos.y < ground) { a.pos.y = ground; a.vel.y = Math.max(0, a.vel.y); }
     collide(a);
-    const b = park.bounds;
-    a.pos.x = THREE.MathUtils.clamp(a.pos.x, -b.halfX + 1, b.halfX - 1);
-    a.pos.z = THREE.MathUtils.clamp(a.pos.z, -b.halfZ + 1, b.halfZ - 1);
+    park.keepInside(a.pos, a.radius);
 
     if (canAct && c.primary) primary(a, c.aim);
     if (canAct && c.special) special(a, c.aim, c.wish);

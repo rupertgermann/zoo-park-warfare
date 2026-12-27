@@ -96,7 +96,7 @@ try {
     await page.evaluate(() => {
       const fight = __pw.game;
       const { player, boss, bossAi } = fight;
-      player.pos.set(-40, 0, 8);
+      player.pos.set(-15, 0, 2);
       player.vel.set(0, 0, 0);
       player.hp = fight.lives = 1;
       player.invulnT = 0;

@@ -75,6 +75,7 @@ kbd {
 .go:active { transform: translateY(5px); box-shadow: 0 2px 0 var(--ink); animation: none; }
 @keyframes bob { 50% { transform: translateY(-3px) rotate(-1deg); } }
 .drag-hint { position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%); margin: 0; font-weight: 800; font-size: 12px; color: #fff; background: rgba(27,21,48,.55); padding: 3px 10px; border-radius: 99px; }
+.credit { position: absolute; right: 12px; bottom: 4px; pointer-events: auto; font-weight: 700; font-size: 11px; color: #fff; text-shadow: 0 1px 2px var(--ink); }
 .ghost { pointer-events: auto; background: none; border: 0; font-weight: 800; text-decoration: underline; margin-top: 12px; font-size: 15px; }
 
 /* ---------- hud ---------- */
@@ -193,6 +194,7 @@ kbd {
   .menu { overflow: auto; pointer-events: auto; }
   .menu-foot { flex-wrap: wrap; }
   .drag-hint { pointer-events: none; }
+  .credit { position: static; grid-column: 1 / -1; justify-self: end; }
 }
 @media (max-width: 760px) {
   .menu { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; padding-bottom: 64px; }
