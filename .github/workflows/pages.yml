@@ -51,3 +51,34 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+  itch-io:
+    needs: deploy
+    if: github.repository == 'rupertgermann/zoo-park-warfare' && github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    environment:
+      name: itch-io
+      url: https://rupger.itch.io/zoo-park-warfare
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: github-pages
+      - name: Package the deployed game
+        run: |
+          mkdir web
+          tar -xOf artifact.tar './index.html' > web/index.html
+          test -s web/index.html
+      - name: Install Butler 15.32.0
+        run: |
+          curl -fsSL --retry 3 https://broth.itch.zone/butler/linux-amd64/15.32.0/archive/default -o butler.zip
+          echo '2335971394ef6596f95ded0833e85ee28755e13761716ef4c91d6b11f69162f5  butler.zip' | sha256sum -c -
+          unzip -q butler.zip -d tools
+          chmod +x tools/butler
+      - name: Publish browser build
+        env:
+          BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+        run: |
+          test -n "$BUTLER_API_KEY" || { echo "::error::Set BUTLER_API_KEY in the itch-io environment."; exit 1; }
+          ./tools/butler push web rupger/zoo-park-warfare:html5 --userversion "$GITHUB_SHA" --if-changed --hidden
