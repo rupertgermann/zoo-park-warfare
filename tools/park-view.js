@@ -17,7 +17,10 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
+const t0 = performance.now();
 const park = buildPark(scene);
+const buildMs = Math.round(performance.now() - t0);
+const { minX, maxX, minZ, maxZ } = park.bounds, midX = (minX + maxX) / 2, midZ = (minZ + maxZ) / 2;
 const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 400);
 addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
 
@@ -50,11 +53,13 @@ if (debug) {
       if (i % 4 === 0) seg(V(a[0], 0.1, a[1]), V(a[0], Math.min(c.h, 4), a[1]));
     }
   }
+  park.outline.forEach((b, i) => { const a = park.outline.at(i - 1); for (const y of [0.1, 4]) seg(V(a[0], y, a[1]), V(b[0], y, b[1])); });
   const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lines, 3));
   const ls = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0xffee00, depthTest: false, transparent: true }));
   ls.renderOrder = 999; scene.add(ls);
   const wp = [], wc = [];
-  for (let x = -22; x <= 22; x += 1) for (let z = -16; z <= 16; z += 1) {
+  for (let x = minX; x <= maxX; x += 1) for (let z = minZ; z <= maxZ; z += 1) {
+    if (park.blocked(x, z)) continue;
     const w = park.isWater(x, z); wp.push(x, 0.3, z); wc.push(w ? 1 : 0.2, w ? 0.1 : 1, w ? 0.1 : 0.2);
   }
   const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute(wp, 3)); wg.setAttribute('color', new THREE.Float32BufferAttribute(wc, 3));
@@ -67,10 +72,10 @@ if (debug) {
 }
 
 function report() {
-  const out = { colliders: park.colliders.length, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, issues: [] };
+  const out = { buildMs, colliders: park.colliders.length, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, issues: [] };
   const dEdge = (c, x, z) => c.r !== undefined ? Math.hypot(x - c.x, z - c.z) - c.r
     : Math.hypot(Math.max(Math.abs(x - c.x) - c.hx, 0), Math.max(Math.abs(z - c.z) - c.hz, 0));
-  const clearance = (x, z) => Math.min(...park.colliders.map((c) => dEdge(c, x, z)));
+  const clearance = (x, z) => (park.blocked(x, z, 0, 3) ? Math.min(3, ...park.colliders.map((c) => dEdge(c, x, z))) : 3);
   park.teamSpawns.forEach((s, i) => {
     if (park.isWater(s.x, s.z)) out.issues.push(`spawn ${i} in water`);
     const c = clearance(s.x, s.z); if (c < 3) out.issues.push(`spawn ${i} clearance ${c.toFixed(1)}`);
@@ -82,11 +87,11 @@ function report() {
     const c = clearance(s.x, s.z); if (c < 2) out.issues.push(`pickup ${i} clearance ${c.toFixed(1)}`);
   });
   // flood fill of walkable land (agent radius 0.7) from spawn 0
-  const step = 0.5, nx = Math.round(110 / step), nz = Math.round(80 / step);
+  const step = 0.5, nx = Math.round((maxX - minX) / step), nz = Math.round((maxZ - minZ) / step);
   const ok = new Uint8Array(nx * nz), seen = new Uint8Array(nx * nz);
-  const wx = (i) => -55 + (i + 0.5) * step, wz = (j) => -40 + (j + 0.5) * step;
-  for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) ok[i * nz + j] = !park.isWater(wx(i), wz(j)) && clearance(wx(i), wz(j)) > 0.7 ? 1 : 0;
-  const st = [[Math.floor((park.teamSpawns[0].x + 55) / step), Math.floor((park.teamSpawns[0].z + 40) / step)]];
+  const wx = (i) => minX + (i + 0.5) * step, wz = (j) => minZ + (j + 0.5) * step;
+  for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) ok[i * nz + j] = !park.isWater(wx(i), wz(j)) && !park.blocked(wx(i), wz(j), 0, 0.7) ? 1 : 0;
+  const st = [[Math.floor((park.teamSpawns[0].x - minX) / step), Math.floor((park.teamSpawns[0].z - minZ) / step)]];
   seen[st[0][0] * nz + st[0][1]] = 1; let reached = 0;
   while (st.length) {
     const [i, j] = st.pop(); reached++;
@@ -98,10 +103,11 @@ function report() {
   }
   let stranded = 0, strandedPts = [];
   for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) if (ok[i * nz + j] && !seen[i * nz + j]) {
-    if (Math.hypot(wx(i) - 1.5, wz(j) + 0.5) > 3.2) { stranded++; if (strandedPts.length < 6) strandedPts.push([wx(i), wz(j)]); }
+    if (Math.hypot(wx(i) - park.perch.x, wz(j) - park.perch.z) > 6) { // the island is meant to be cut off
+      stranded++; if (strandedPts.length < 6) strandedPts.push([wx(i), wz(j)]); }
   }
   out.walkableCells = reached; out.strandedLandCells = stranded; out.strandedSample = strandedPts;
-  for (const s of park.teamSpawns) { const i = Math.floor((s.x + 55) / step), j = Math.floor((s.z + 40) / step); if (!seen[i * nz + j]) out.issues.push('spawn disconnected'); }
+  for (const s of park.teamSpawns) { const i = Math.floor((s.x - minX) / step), j = Math.floor((s.z - minZ) / step); if (!seen[i * nz + j]) out.issues.push('spawn disconnected'); }
   return out;
 }
 
@@ -114,7 +120,7 @@ function frame() {
   park.update(dt, t);
   const a = angle0 + (freeze ? 0 : t * 0.15);
   if (cam === 'overview') {
-    camera.position.set(Math.sin(a) * 45, 100, Math.cos(a) * 62); camera.lookAt(0, 0, 0);
+    camera.position.set(midX + Math.sin(a) * 60, 135, midZ + Math.cos(a) * 85); camera.lookAt(midX, 0, midZ);
   } else if (cam === 'ground') {
     // third-person-ish: behind and above the stand-in, looking toward the pond
     const dx = -sp.x, dz = -sp.z, l = Math.hypot(dx, dz), ux = dx / l, uz = dz / l;
@@ -124,7 +130,7 @@ function frame() {
     const P = q.get('p').split(',').map(Number), L = q.get('l').split(',').map(Number);
     camera.position.set(...P); camera.lookAt(...L);
   } else {
-    camera.position.set(Math.sin(a) * 60, 32, Math.cos(a) * 55); camera.lookAt(0, 0, 0);
+    camera.position.set(midX + Math.sin(a) * 75, 40, midZ + Math.cos(a) * 80); camera.lookAt(midX, 0, midZ);
   }
   renderer.render(scene, camera);
   frames++;

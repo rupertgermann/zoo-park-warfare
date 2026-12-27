@@ -1,5 +1,11 @@
 # Third-party notices
 
+## OpenStreetMap
+
+The shape of the park (border, pond, island and paths in `src/zoopark.js`) comes from [OpenStreetMap](https://www.openstreetmap.org/copyright). © OpenStreetMap contributors. This data file is available under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). The rest of the game is not affected by that license.
+
+## three.js
+
 The built game (`dist/zoo-park-warfare.html` and the GitHub Pages site) bundles [three.js](https://github.com/mrdoob/three.js), which is distributed under the MIT License:
 
 ```

@@ -74,14 +74,15 @@ Start the dev server with `npm run dev` for the browser tools that use it.
 | `node tools/look.mjs <tag> [--dpr 2] [--lang en]` | Fixed screenshots of menu, match, pond and boss, with frame rate and draw calls |
 | `node tools/legs.mjs <tag> [pitch] [ids]` | Close-ups that check where legs meet the body |
 | `node tools/audio-test.js` | Checks sound effects, music, and saved audio settings |
+| `node tools/osm-park.mjs [--in overpass.json]` | Fetches the Zoopark from OpenStreetMap and writes `src/zoopark.js`. Needs no dev server |
 | `node tools/chat-lines.mjs [de\|en]` | Prints every bot chat line and fails on missing translations or unknown placeholders. Needs no dev server |
 
 `docs/brief.md` describes the module contracts. `src/species.js` holds every faction's stats, and `src/i18n.js` holds all text in both languages.
 
 ## License
 
-The game's source code and screenshots are released under the [MIT license](LICENSE). three.js keeps its own MIT copyright notice, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The single-file HTML build includes both license texts.
+The game's source code and screenshots are released under the [MIT license](LICENSE). The park map data in `src/zoopark.js` is © OpenStreetMap contributors and available under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). three.js keeps its own MIT copyright notice, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The single-file HTML build includes both license texts.
 
 ## Credits
 
-Zoo Park Warfare was inspired by [Karen Warfare](https://karenwarfare.fun/). It is built with [three.js](https://threejs.org/) and [Vite](https://vite.dev/). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the three.js license, which ships inside the built game.
+Zoo Park Warfare was inspired by [Karen Warfare](https://karenwarfare.fun/). The map is based on the real Zoopark in Düsseldorf, with data from [OpenStreetMap](https://www.openstreetmap.org/copyright). The game is built with [three.js](https://threejs.org/) and [Vite](https://vite.dev/). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the three.js license, which ships inside the built game.

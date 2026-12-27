@@ -5,60 +5,86 @@
 import * as THREE from 'three';
 import { toon } from './toon.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { OUTLINE, POND, ISLAND as ISLE, PATHS } from './zoopark.js';
 import { mulberry32, grassTexture, waterTexture, signAtlas, signUV, windowTexture, SIGN } from './park-textures.js';
 
-const HALF_X = 55;
-const HALF_Z = 40;
 const SURF_Y = -0.2; // visible water surface
 const WATER_LEVEL = -0.35; // where swimmers' roots sit
 const BED_Y = -1.3;
+const WALL_H = 4; // the border stops everything below this height
 
-const POND = { a: 15, b: 9.5 };
-const ISLAND = { x: 1.5, z: -0.5, r: 2.6 };
-const RING = { a: 22, b: 16 };
-const PLAZA = { x: -38, z: -12 };
-const PLAY = { x: 40, z: -14 };
-const KIOSK = { x: 13, z: 31 };
+const ISLAND = { ...ISLE, r: 2.6 };
+const PLAZA = { x: 40.5, z: -46 };
+const PLAY = { x: -18, z: -43.5 };
+const KIOSK = { x: 17, z: -50.5 };
+const PICNIC = { x: 27, z: 5 };
 
+// Tuned with bot matches: every start wins 12 to 31 % of them (20 % would be even).
 const SPAWNS = [
-  { x: -6, z: 27 },
-  { x: -36, z: 8.7 },
-  { x: -22, z: -22.6 },
-  { x: 22, z: -22.6 },
-  { x: 36, z: 8.7 },
+  { x: 13, z: -30 },
+  { x: 33, z: -9 },
+  { x: 17, z: 17 },
+  { x: -14, z: 34 },
+  { x: -13, z: 1 },
 ];
 const PICKUPS = [
-  { x: 0, z: -15 }, { x: 0, z: 15 }, { x: -27, z: 13 }, { x: 27, z: 14 }, { x: -27, z: -11 },
-  { x: 27, z: -11 }, { x: -10, z: -32 }, { x: 8, z: -31 }, { x: -12, z: 18 }, { x: 20.5, z: 2 },
+  { x: -21, z: 58 }, { x: -14, z: -17 }, { x: 2, z: 27 }, { x: 48, z: -17 }, { x: 62, z: -27 },
+  { x: 56, z: -6 }, { x: 38, z: -36 }, { x: -1, z: -19 }, { x: -34, z: -45 }, { x: 26, z: -4 },
 ];
 
 const SEED = 20240607;
-const NP = 96; // pond outline samples
 
-// ---------- pond shape (single source of truth for mesh and isWater) ----------
-function pondR(th) {
-  const c = Math.cos(th), s = Math.sin(th);
-  const e = (POND.a * POND.b) / Math.hypot(POND.b * c, POND.a * s);
-  return e * (1 + 0.09 * Math.sin(3 * th + 0.7) + 0.05 * Math.sin(5 * th + 2.1) + 0.03 * Math.sin(2 * th + 1.3));
+// ---------- park and pond shape (single source of truth for meshes and collisions) ----------
+// Both polygons turn the same way: with the walking direction (tx, tz), (tz, -tx) points outward.
+const span = (k) => OUTLINE.map((p) => p[k]);
+const BOUNDS = { minX: Math.min(...span(0)), maxX: Math.max(...span(0)), minZ: Math.min(...span(1)), maxZ: Math.max(...span(1)) };
+
+// Where (x, z) lies relative to a closed polygon: d = metres to its edge, > 0 inside; (nx, nz) points further inside.
+function edge(poly, x, z) {
+  let best = Infinity, px = 0, pz = 0, inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const ax = poly[j][0], az = poly[j][1], dx = poly[i][0] - ax, dz = poly[i][1] - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+    const ox = x - ax - dx * t, oz = z - az - dz * t, d2 = ox * ox + oz * oz;
+    if (d2 < best) { best = d2; px = ox; pz = oz; }
+    if ((az > z) !== (az + dz > z) && x < dx * (z - az) / dz + ax) inside = !inside;
+  }
+  const d = Math.sqrt(best) * (inside ? 1 : -1);
+  return { d, nx: px / d || 0, nz: pz / d || 0 };
 }
-const MAXR2 = (POND.a * 1.2) ** 2;
+// walk a polyline in even steps: fn(x, z, tx, tz) with the unit direction
+function along(pts, closed, step, fn) {
+  let left = step / 2;
+  for (let i = closed ? 0 : 1; i < pts.length; i++) {
+    const a = pts.at(i - 1), dx = pts[i][0] - a[0], dz = pts[i][1] - a[1], len = Math.hypot(dx, dz);
+    for (; left <= len; left += step) fn(a[0] + dx * left / len, a[1] + dz * left / len, dx / len, dz / len);
+    left -= len;
+  }
+}
+
+const NP = POND.length, ARC = (Math.PI * 2) / NP;
+const POND_PTS = POND.map((r, i) => [r * Math.cos(i * ARC), r * Math.sin(i * ARC)]);
+const POND_OUT = POND_PTS.map(([x, z], i) => { // stone rim
+  const a = POND_PTS.at(i - 1), b = POND_PTS[(i + 1) % NP], l = Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.55;
+  return [x + (b[1] - a[1]) / l, z - (b[0] - a[0]) / l];
+});
+// distance from the origin to the shore polygon in direction th
+function pondR(th) {
+  const u = (((th / ARC) % NP) + NP) % NP, i = Math.floor(u), w = (u - i) * ARC;
+  const a = POND[i], b = POND[(i + 1) % NP];
+  return (a * b * Math.sin(ARC)) / (a * Math.sin(w) + b * Math.sin(ARC - w));
+}
+const MAXR2 = Math.max(...POND) ** 2;
 function isWater(x, z) {
   const d2 = x * x + z * z;
   if (d2 > MAXR2) return false;
   if (Math.hypot(x - ISLAND.x, z - ISLAND.z) < ISLAND.r) return false;
   return Math.sqrt(d2) < pondR(Math.atan2(z, x));
 }
-const pondGap = (x, z) => Math.hypot(x, z) - pondR(Math.atan2(z, x)); // > 0 on land, approx metres from shore
+const pondGap = (x, z) => -edge(POND_PTS, x, z).d; // metres from shore, > 0 on land
 
 function waveY(x, z, t) {
   return SURF_Y + 0.03 * Math.sin(x * 0.32 + t * 1.2) + 0.025 * Math.sin(z * 0.41 - t * 0.9) + 0.015 * Math.sin((x + z) * 0.8 + t * 2.1);
-}
-
-const POND_PTS = [], POND_OUT = [];
-for (let i = 0; i < NP; i++) {
-  const th = (i / NP) * Math.PI * 2, r = pondR(th);
-  POND_PTS.push([r * Math.cos(th), r * Math.sin(th)]);
-  POND_OUT.push([(r + 0.55) * Math.cos(th), (r + 0.55) * Math.sin(th)]);
 }
 
 // ---------- merged static builder ----------
@@ -227,24 +253,34 @@ function obstacleHit(colliders, from, delta, pad) {
   return first;
 }
 
-const PATH_W = 3.6;
-const PATHS = [];
-{
-  const ring = [];
-  for (let i = 0; i < 72; i++) { const a = (i / 72) * Math.PI * 2; ring.push([RING.a * Math.cos(a), RING.b * Math.sin(a)]); }
-  PATHS.push({ pts: ring, closed: true });
-  PATHS.push({ pts: [[0, 15], [0, 37]] }, { pts: [[0, -15], [0, -37]] });
-  PATHS.push({ pts: [[-21, 0], [-52, 0]] }, { pts: [[21, 0], [52, 0]] });
-  PATHS.push({ pts: [[-17, -12], [-34, -12]] });
-  PATHS.push({ pts: [[17, -12], [34, -12]] });
-  PATHS.push({ pts: [[0, 29], [12, 29]] });
+// First contact with the border along from + delta * t, or Infinity when clear or above it.
+function wallHit(from, delta, pad) {
+  let first = Infinity;
+  for (let i = 0; i < OUTLINE.length; i++) {
+    const [ax, az] = OUTLINE.at(i - 1), len = Math.hypot(OUTLINE[i][0] - ax, OUTLINE[i][1] - az);
+    const tx = (OUTLINE[i][0] - ax) / len, tz = (OUTLINE[i][1] - az) / len;
+    const speed = delta.x * tz - delta.z * tx, room = (from.z - az) * tx - (from.x - ax) * tz;
+    if (speed <= 0 || room < 0) continue;
+    const t = Math.max(0, (room - pad) / speed);
+    if (t > 1 || t >= first || from.y + delta.y * t > WALL_H) continue;
+    const s = (from.x + delta.x * t - ax) * tx + (from.z + delta.z * t - az) * tz;
+    if (s >= -pad && s <= len + pad) first = t;
+  }
+  return first;
 }
+
+const PATH_W = 2.6;
+const PATH_BOXES = PATHS.map((pts) => {
+  const xs = pts.map((p) => p[0]), zs = pts.map((p) => p[1]);
+  return { pts, minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
+});
+// metres to the nearest path's centre line, capped at 8
 function distPath(x, z) {
-  let best = 1e9;
-  for (const { pts, closed } of PATHS) {
-    const n = pts.length;
-    for (let i = 0; i < (closed ? n : n - 1); i++) {
-      const a = pts[i], b = pts[(i + 1) % n];
+  let best = 8;
+  for (const { pts, minX, maxX, minZ, maxZ } of PATH_BOXES) {
+    if (Math.max(minX - x, x - maxX, minZ - z, z - maxZ) >= best) continue;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
       const dx = b[0] - a[0], dz = b[1] - a[1];
       const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz)));
       best = Math.min(best, Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t));
@@ -253,13 +289,22 @@ function distPath(x, z) {
   return best;
 }
 function free(x, z, r, gap = 1, o = {}) {
-  if (Math.abs(x) > (o.mx ?? 49) - r || Math.abs(z) > (o.mz ?? 35) - r) return false;
+  if (edge(OUTLINE, x, z).d < r + (o.wall ?? 3)) return false;
   if (pondGap(x, z) < r + (o.pond ?? 2.5)) return false;
   if (distPath(x, z) < r + PATH_W / 2 + (o.path ?? 0.8)) return false;
   for (const s of SPAWNS) if (Math.hypot(x - s.x, z - s.z) < r + 7) return false;
   for (const s of PICKUPS) if (Math.hypot(x - s.x, z - s.z) < r + 3) return false;
   for (const b of blockers) if (Math.hypot(x - b.x, z - b.z) < r + b.r + gap) return false;
   return true;
+}
+// Puts up to n props on random free ground; returns where they stand.
+function scatter(n, r, gap, fn, o) {
+  const spots = [];
+  for (let i = 0; i < n * 60 && spots.length < n; i++) {
+    const x = rr(BOUNDS.minX, BOUNDS.maxX), z = rr(BOUNDS.minZ, BOUNDS.maxZ);
+    if (free(x, z, r, gap, o)) { fn(x, z); spots.push([x, z]); }
+  }
+  return spots;
 }
 
 // ---------- props ----------
@@ -296,8 +341,7 @@ function bench(x, z, ry) {
       put(box(0.08, 0.6, 0.07), 0x34414f, sx, 0.78, -0.27, { rx: -0.12 });
     }
   });
-  const q = Math.abs(Math.sin(ry)) > 0.5;
-  rect(x, z, q ? 0.32 : 0.95, q ? 0.95 : 0.32, 0.95);
+  circle(x, z, 0.85, 0.95);
 }
 function lamp(x, z) {
   put(cyl(0.2, 0.26, 0.5, 8), 0x2f3a46, x, 0.25, z);
@@ -384,16 +428,20 @@ function addSky(scene, root) {
   root.add(sky);
 
   const sun = new THREE.DirectionalLight(0xfff0d0, 3.1);
-  sun.position.set(-55, 62, 38);
+  sun.target.position.set((BOUNDS.minX + BOUNDS.maxX) / 2, 0, (BOUNDS.minZ + BOUNDS.maxZ) / 2);
+  sun.position.set(-55, 62, 38).multiplyScalar(1.4).add(sun.target.position);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   const sc = sun.shadow.camera;
-  sc.left = -72; sc.right = 72; sc.top = 72; sc.bottom = -72; sc.near = 10; sc.far = 220;
+  // the shadow camera frames exactly the park outline
+  sc.position.copy(sun.position); sc.lookAt(sun.target.position); sc.updateMatrixWorld();
+  const seen = new THREE.Box3().setFromPoints(OUTLINE.map(([x, z]) => new THREE.Vector3(x, 0, z).applyMatrix4(sc.matrixWorldInverse)));
+  sc.left = seen.min.x - 6; sc.right = seen.max.x + 6; sc.bottom = seen.min.y - 6; sc.top = seen.max.y + 10; sc.near = 10; sc.far = 260;
   sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.06;
   root.add(sun, sun.target);
   root.add(new THREE.HemisphereLight(0xbfe4ff, 0x9acb78, 0.9));
   {
-    const d = sun.position.clone().normalize().multiplyScalar(250);
+    const d = new THREE.Vector3(-55, 62, 38).setLength(250);
     const disc = new THREE.Mesh(new THREE.CircleGeometry(16, 24), new THREE.MeshBasicMaterial({ color: 0xfff7cf, fog: false, depthWrite: false }));
     disc.position.copy(d); disc.lookAt(0, 0, 0); root.add(disc);
     const halo = new THREE.Mesh(new THREE.CircleGeometry(34, 24), new THREE.MeshBasicMaterial({ color: 0xfff1b8, fog: false, transparent: true, opacity: 0.28, depthWrite: false }));
@@ -460,16 +508,22 @@ function addPondBed() {
 
 function addPaths() {
   const pathCol = (i) => (i % 2 ? 0xe9d6a6 : 0xe2cd9a);
-  for (const { pts, closed } of PATHS) {
-    ribbon(pts, PATH_W + 0.7, 0.022, closed, () => 0xb99c68);
-    ribbon(pts, PATH_W, 0.034, closed, pathCol);
-  }
+  PATHS.forEach((pts, i) => {
+    const y = 0.034 + i * 0.0012; // each path lies a hair higher, so crossings do not flicker
+    ribbon(pts, PATH_W + 0.7, 0.022, false, () => 0xb99c68);
+    ribbon(pts, PATH_W, y, false, pathCol);
+    for (const [x, z] of [pts[0], pts.at(-1)]) { // round joints
+      if (edge(OUTLINE, x, z).d < 1) continue;
+      disc(x, z, PATH_W / 2 + 0.35, 0.021, 0xb99c68, 16);
+      disc(x, z, PATH_W / 2, y - 0.0006, 0xe2cd9a, 16);
+    }
+  });
   // plazas
   disc(PLAZA.x, PLAZA.z, 6.7, 0.026, 0xb99c68, 32);
   disc(PLAZA.x, PLAZA.z, 6.3, 0.038, 0xeadfc6, 32);
   disc(PLAZA.x, PLAZA.z, 4.2, 0.05, 0xd9ccae, 28);
-  disc(KIOSK.x - 1, KIOSK.z - 4.2, 5.2, 0.026, 0xb99c68, 24, { sz: 0.62 });
-  disc(KIOSK.x - 1, KIOSK.z - 4.2, 4.9, 0.038, 0xeadfc6, 24, { sz: 0.62 });
+  disc(KIOSK.x - 1, KIOSK.z + 4.2, 5.2, 0.026, 0xb99c68, 24, { sz: 0.62 });
+  disc(KIOSK.x - 1, KIOSK.z + 4.2, 4.9, 0.038, 0xeadfc6, 24, { sz: 0.62 });
   // playground sand + timber edge
   put(box(14, 0.05, 10), 0xf0d691, PLAY.x, 0.03, PLAY.z - 0.5);
   for (const [bx, bz, w, d] of [[0, -5.5, 14.4, 0.4], [0, 4.5, 14.4, 0.4], [-7.2, -0.5, 0.4, 10], [7.2, -0.5, 0.4, 10]]) {
@@ -478,7 +532,7 @@ function addPaths() {
 }
 
 function addPicnic() {
-  const bx = -16, bz = 26;
+  const { x: bx, z: bz } = PICNIC;
   for (let i = 0; i < 12; i++) {
     for (let j = 0; j < 9; j++) {
       put(box(0.3, 0.03, 0.3), (i + j) % 2 ? 0xe63946 : 0xfff6e8, bx - 1.8 + i * 0.3 + 0.15, 0.035, bz - 1.35 + j * 0.3 + 0.15);
@@ -504,7 +558,7 @@ function addFountain() {
   put(blob(0.42, 0.2), 0xf5eee2, x, 2.85, z);
   circle(x, z, 2.75, 2.4);
   block(x, z, 7);
-  for (const [dx, dz] of [[8.8, 0], [-8.8, 0], [0, 8.8], [0, -8.8]]) flowerbed(x + dx, z + dz, 1.3);
+  for (const [dx, dz] of [[6.2, 6.2], [-6.2, 6.2], [6.2, -6.2], [-6.2, -6.2]]) flowerbed(x + dx, z + dz, 1.3);
 }
 
 function addPlayground() {
@@ -552,7 +606,7 @@ function addPlayground() {
 
 function addKiosk() {
   const { x, z } = KIOSK;
-  inFrame(x, 0, z, Math.PI, () => {
+  inFrame(x, 0, z, 0, () => {
     put(box(4.6, 0.25, 3.3), 0xb7a58a, 0, 0.12, 0);
     put(box(4.4, 2.9, 3.1), 0xfff0c8, 0, 1.7, 0, { jit: 0.02 });
     put(box(4.5, 0.4, 3.2), 0xd62828, 0, 3.3, 0);
@@ -576,7 +630,7 @@ function addKiosk() {
   block(x, z, 5);
   // tables with parasols
   for (const tx of [x - 4.5, x + 4.5]) {
-    const tz = z - 4.5;
+    const tz = z + 4.5;
     put(cyl(0.8, 0.8, 0.08, 10), 0xf0e6d0, tx, 0.82, tz);
     put(cyl(0.08, 0.1, 0.8, 6), 0x6b4a2b, tx, 0.4, tz);
     put(cyl(0.04, 0.04, 2.6, 6), 0xdddddd, tx, 1.4, tz);
@@ -589,81 +643,63 @@ function addKiosk() {
     circle(tx, tz, 0.85, 1);
     block(tx, tz, 2.0);
   }
-  bin(x + 3.5, z - 1.6);
-  lamp(x - 3.0, z - 7.4); lamp(x + 7, z - 7);
+  bin(x + 3.5, z + 1.6);
+  lamp(x - 3.0, z + 7.4); lamp(x + 7, z + 7);
 }
 
-function addRingFurniture() {
-  for (const sx of [-1, 1]) {
-    bench(sx * 6.5, 19.3, Math.PI); bench(sx * 6.5, -19.3, 0);
-    bench(sx * 25.3, 5, -sx * Math.PI / 2); bench(sx * 25.3, -5, -sx * Math.PI / 2);
-    bin(sx * 9.2, 19.2); bin(sx * 9.2, -19.2); bin(sx * 25.3, 8.3); bin(sx * 24.2, -8.3);
+// lamps, benches and bins along the paths, alternating sides
+function addPathFurniture() {
+  let n = 0;
+  for (const pts of PATHS) {
+    along(pts, false, 9, (x, z, tx, tz) => {
+      const side = n % 2 ? 1 : -1, off = PATH_W / 2 + 0.9;
+      const px = x + side * tz * off, pz = z - side * tx * off;
+      if (!free(px, pz, 0.8, 3, { path: 0, pond: 0.8, wall: 1 })) return;
+      if (n++ % 2) lamp(px, pz);
+      else {
+        bench(px, pz, Math.atan2(-side * tz, side * tx));
+        if (n % 4 === 1) bin(px + tx * 1.7, pz + tz * 1.7);
+      }
+      block(px, pz, 0);
+    });
   }
-  bench(PLAZA.x - 1, PLAZA.z + 11, Math.PI); bench(PLAZA.x + 6, PLAZA.z + 7.8, Math.PI * 0.75);
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2 + 0.39;
-    lamp(Math.cos(a) * (RING.a + 2.4), Math.sin(a) * (RING.b + 2.4));
-  }
-  for (const [lx, lz] of [[2.6, 35.5], [-2.6, 35.5], [2.6, -35.5], [-2.6, -35.5], [-49.5, 2.7], [-49.5, -2.7], [49.5, 2.7], [49.5, -2.7],
-    [PLAZA.x + 5.5, PLAZA.z - 5.5], [PLAZA.x - 5.5, PLAZA.z + 5.5]]) lamp(lx, lz);
 }
 
-// signs, hedges, boulders, flowerbeds
+// signs, hedges, boulders
 function addCover() {
-  signPost(-17.5, 9.5, SIGN.fuettern, 2.0, 1.0, -8, 7);
-  signPost(17.5, 5, SIGN.angeln, 2.0, 1.0, 5, 3);
-  signPost(-9, -23, SIGN.rasen, 1.8, 1.0, -9, -16, { top: 1.6 });
-  block(-17.5, 9.5, 2); block(17.5, 5, 2); block(-9, -23, 2);
-  for (const [x, z, hx, hz] of [[-12, -28, 3.5, 0.7], [22, 21, 3.5, 0.7], [-30, 24, 0.7, 3.5], [31, -29, 3.5, 0.7], [-45, -26, 0.7, 3.5],
-    [44, 24, 0.7, 3.5], [-30, -6.5, 3.5, 0.7], [29, -5, 0.7, 3], [5, 32, 0.7, 2.5]]) hedge(x, z, hx, hz);
-  for (const [x, z, r] of [[-20, -16, 2.2], [14, -15, 2.0]]) boulder(x, z, r);
-  for (const [x, z] of [[-47, 14], [-47, -14], [47, 14], [47, -14], [-24, 33], [24, -33], [-40, 33], [41, 33]]) flowerbed(x, z, 1.6);
-  for (const [x, z] of [[-4.5, 34], [4.5, 34], [-4.5, -34], [4.5, -34]]) flowerbed(x, z, 1.4);
+  for (const [x, z, cell, w, h, fx, fz, o] of [
+    [-3.5, 14.6, SIGN.fuettern, 2.0, 1.0, 0, 8], [-4, -11.5, SIGN.angeln, 2.0, 1.0, 0, -4], [40, -8, SIGN.rasen, 1.8, 1.0, 34, -6, { top: 1.6 }],
+  ]) { signPost(x, z, cell, w, h, fx, fz, o); block(x, z, 2); }
+  scatter(10, 3.6, 1, (x, z) => (rng() < 0.5 ? hedge(x, z, 3.5, 0.7) : hedge(x, z, 0.7, 3.5)));
+  scatter(5, 2.4, 4, (x, z) => boulder(x, z, rr(1, 2.2)));
 }
 
-// trees, bushes and boulders sampled from the free ground
+// trees along the border, then trees and bushes on the free ground
 function addTrees() {
-  const treeKinds = () => { const p = rng(); return p < 0.62 ? 'round' : p < 0.78 ? 'conifer' : p < 0.9 ? 'cherry' : 'autumn'; };
-  let planted = 0;
-  const tryTree = (x, z, s) => { if (free(x, z, 2.3 * s, 2.5)) { tree(x, z, s, treeKinds()); planted++; return true; } return false; };
-  for (let x = -46; x <= 46; x += rr(8, 12)) { tryTree(x, 33 + rr(-1, 0.5), rr(1, 1.3)); tryTree(x, -33 + rr(-0.5, 1), rr(1, 1.3)); }
-  for (let z = -29; z <= 29; z += rr(8, 12)) { tryTree(47 + rr(-1, 0.5), z, rr(1, 1.3)); tryTree(-47 + rr(-0.5, 1), z, rr(1, 1.3)); }
-  for (let i = 0; i < 600 && planted < 50; i++) {
-    const x = rr(-46, 46), z = rr(-32, 32);
-    const w = Math.min(1, Math.max(0.25, (Math.hypot(x / 50, z / 36) - 0.35) * 1.6));
-    if (rng() > w) continue;
-    tryTree(x, z, rr(0.85, 1.4));
-  }
-  let bushes = 0;
-  for (let i = 0; i < 400 && bushes < 9; i++) {
-    const x = rr(-46, 46), z = rr(-32, 32);
-    if (free(x, z, 1.2, 4)) { bush(x, z, rr(0.9, 1.25)); bushes++; }
-  }
-  let rocks = 0;
-  for (let i = 0; i < 300 && rocks < 3; i++) {
-    const x = rr(-40, 40), z = rr(-30, 30);
-    if (free(x, z, 1.6, 6)) { boulder(x, z, rr(1.0, 1.5)); rocks++; }
-  }
+  const kind = () => { const p = rng(); return p < 0.62 ? 'round' : p < 0.78 ? 'conifer' : p < 0.9 ? 'cherry' : 'autumn'; };
+  along(OUTLINE, true, 10, (x, z, tx, tz) => {
+    const s = rr(1, 1.3), off = rr(4, 5.5);
+    if (free(x - tz * off, z + tx * off, 2.3 * s, 1, { wall: 0.6, path: -0.5 })) tree(x - tz * off, z + tx * off, s, kind());
+  });
+  scatter(30, 2.8, 1, (x, z) => tree(x, z, rr(0.85, 1.4), kind()), { path: -0.5 });
+  scatter(9, 1.2, 3, (x, z) => bush(x, z, rr(0.9, 1.25)));
 }
 
 // rim stones and reeds
 function addPondDressing() {
-  for (let i = 0; i < 44; i++) { // rim stones
-    const th = (i / 44) * Math.PI * 2 + rr(-0.05, 0.05), r = pondR(th) + rr(0.45, 0.9);
-    const s = rr(0.22, 0.45);
-    put(blob(s, 0.5), 0x9aa3ab, Math.cos(th) * r, s * 0.35, Math.sin(th) * r, { sy: 0.65, jit: 0.12 });
-  }
-  const reedSpots = [0.2, 0.9, 1.7, 2.5, 3.1, 3.9, 4.6, 5.3, 5.9];
-  for (const th of reedSpots) {
-    const r = pondR(th) - 0.7, cx = Math.cos(th) * r, cz = Math.sin(th) * r;
+  along(POND_PTS, true, 1.8, (x, z, tx, tz) => { // rim stones
+    const off = rr(0.45, 0.9), s = rr(0.22, 0.45);
+    put(blob(s, 0.5), 0x9aa3ab, x + tz * off, s * 0.35, z - tx * off, { sy: 0.65, jit: 0.12 });
+  });
+  along(POND_PTS, true, 11, (cx, cz, tx, tz) => { // reeds
     for (let i = 0; i < 7; i++) {
-      const x = cx + rr(-0.7, 0.7), zz = cz + rr(-0.7, 0.7);
+      const x = cx - tz * 0.7 + rr(-0.7, 0.7), zz = cz + tx * 0.7 + rr(-0.7, 0.7);
       if (!isWater(x, zz)) continue;
       const h = rr(1.9, 2.8), tilt = { rx: rr(-0.14, 0.14), rz: rr(-0.14, 0.14) };
       put(cyl(0.03, 0.045, h, 4), 0x5d9a3a, x, -0.8 + h / 2, zz, { ...tilt, jit: 0.1 });
       if (i % 2 === 0) put(cyl(0.09, 0.09, 0.4, 6), 0x6b3f21, x + tilt.rz * -h * 0.5, -0.8 + h + 0.05, zz + tilt.rx * h * 0.5);
     }
-  }
+  });
 }
 
 // island with the dead tree the kingfisher perches on
@@ -693,64 +729,68 @@ function addIsland() {
   canopies.push({ x: tx + 0.5, z: tz, r: 2.6, y0: 4.2, y1: 8 });
 }
 
-// picket fence and hedge border
+// picket fence and hedge border; paths that end on the border get a gate
 function addFence() {
-  const FX = 52, FZ = 37;
-  const gate = (v) => Math.abs(v) < 2.6;
-  // hedge core and bumps
-  put(box(2 * HALF_X, 2.2, 3), 0x2c8a3a, 0, 1.1, -(FZ + 1.5), { jit: 0.04 });
-  put(box(2 * HALF_X, 2.2, 3), 0x2c8a3a, 0, 1.1, FZ + 1.5, { jit: 0.04 });
-  put(box(3, 2.2, 2 * FZ), 0x2c8a3a, -(FX + 1.5), 1.1, 0);
-  put(box(3, 2.2, 2 * FZ), 0x2c8a3a, FX + 1.5, 1.1, 0);
-  for (let x = -HALF_X + 1; x <= HALF_X; x += 2.1) {
-    for (const sz of [-1, 1]) put(blob(1.35, 0.5), pick(GREENS), x, 2.25, sz * (FZ + 1.5 + rr(-0.3, 0.3)), { jit: 0.12, sy: 0.85 });
-  }
-  for (let z = -FZ + 1.2; z <= FZ - 1; z += 2.1) {
-    for (const sx of [-1, 1]) put(blob(1.35, 0.5), pick(GREENS), sx * (FX + 1.5 + rr(-0.3, 0.3)), 2.25, z, { jit: 0.12, sy: 0.85 });
-  }
-  // picket fence
-  for (const sz of [-1, 1]) {
-    put(box(2 * FX, 0.08, 0.1), 0xf3efe4, 0, 0.35, sz * (FZ - 0.07));
-    put(box(2 * FX, 0.08, 0.1), 0xf3efe4, 0, 0.8, sz * (FZ - 0.07));
-    for (let x = -FX; x <= FX; x += 0.55) {
-      const g = gate(x);
-      put(box(0.2, g ? 1.5 : 1.05, 0.07), g ? 0x2d6e4f : 0xfaf6ea, x, g ? 0.75 : 0.52, sz * (FZ - 0.02), { jit: g ? 0 : 0.03 });
-    }
-  }
-  for (const sx of [-1, 1]) {
-    put(box(0.1, 0.08, 2 * FZ), 0xf3efe4, sx * (FX - 0.07), 0.35, 0);
-    put(box(0.1, 0.08, 2 * FZ), 0xf3efe4, sx * (FX - 0.07), 0.8, 0);
-    for (let z = -FZ; z <= FZ; z += 0.55) {
-      const g = gate(z);
-      put(box(0.07, g ? 1.5 : 1.05, 0.2), g ? 0x2d6e4f : 0xfaf6ea, sx * (FX - 0.02), g ? 0.75 : 0.52, z, { jit: g ? 0 : 0.03 });
-    }
-  }
-  // gate pillars
-  for (const [px, pz] of [[2.9, FZ + 0.4], [-2.9, FZ + 0.4], [2.9, -FZ - 0.4], [-2.9, -FZ - 0.4], [FX + 0.4, 2.9], [FX + 0.4, -2.9], [-FX - 0.4, 2.9], [-FX - 0.4, -2.9]]) {
-    put(box(0.9, 2.5, 0.9), 0xd8cfbc, px, 1.25, pz);
-    put(box(1.1, 0.2, 1.1), 0xb8ad98, px, 2.6, pz);
-    put(new THREE.IcosahedronGeometry(0.28, 1), 0xf5eee2, px, 2.95, pz);
-  }
-  // thick boxes (inner face on the fence line) so nothing tunnels through
-  colliders.push({ x: 0, z: -(FZ + 3), hx: FX + 6, hz: 3, h: 4 }, { x: 0, z: FZ + 3, hx: FX + 6, hz: 3, h: 4 });
-  colliders.push({ x: FX + 3, z: 0, hx: 3, hz: FZ + 6, h: 4 }, { x: -(FX + 3), z: 0, hx: 3, hz: FZ + 6, h: 4 });
+  const gates = PATHS.flatMap((p) => [p[0], p.at(-1)]).filter(([x, z]) => Math.abs(edge(OUTLINE, x, z).d) < 0.1);
+  OUTLINE.forEach(([bx, bz], i) => {
+    const [ax, az] = OUTLINE.at(i - 1), len = Math.hypot(bx - ax, bz - az), tx = (bx - ax) / len, tz = (bz - az) / len;
+    // the hedge closes the gap at corners that point outward and stops short at corners that point into the park
+    const [px, pz] = OUTLINE.at(i - 2), [nx, nz] = OUTLINE[(i + 1) % OUTLINE.length];
+    const h0 = (ax - px) * tz - (az - pz) * tx > 0 ? 0.5 : -0.2, h1 = tx * (nz - bz) - tz * (nx - bx) > 0 ? 0.5 : -0.2;
+    // local frame: +x along the border, -z outward
+    inFrame((ax + bx) / 2, 0, (az + bz) / 2, Math.atan2(-tz, tx), () => {
+      put(box(len + h0 + h1, 2.2, 3), 0x2c8a3a, (h1 - h0) / 2, 1.1, -1.7, { jit: 0.04 });
+      for (let x = -len / 2 + 1; x <= len / 2; x += 2.1) put(blob(1.35, 0.5), pick(GREENS), x, 2.25, -1.7 + rr(-0.3, 0.3), { jit: 0.12, sy: 0.85 });
+      for (const y of [0.35, 0.8]) put(box(len, 0.08, 0.1), 0xf3efe4, 0, y, 0.07);
+      put(box(0.24, 1.25, 0.24), 0xfaf6ea, len / 2, 0.62, 0.04);
+      for (let x = -len / 2 + 0.55; x < len / 2 - 0.2; x += 0.55) {
+        const wx = (ax + bx) / 2 + tx * x, wz = (az + bz) / 2 + tz * x, g = gates.some((q) => Math.hypot(wx - q[0], wz - q[1]) < 1.7);
+        put(box(0.2, g ? 1.5 : 1.05, 0.07), g ? 0x2d6e4f : 0xfaf6ea, x, g ? 0.75 : 0.52, 0.02, { jit: g ? 0 : 0.03 });
+      }
+      for (const q of gates) {
+        const x = (q[0] - (ax + bx) / 2) * tx + (q[1] - (az + bz) / 2) * tz;
+        if (Math.hypot(q[0] - (ax + bx) / 2 - tx * x, q[1] - (az + bz) / 2 - tz * x) > 0.1 || Math.abs(x) > len / 2) continue;
+        for (const at of [x - 2, x + 2]) {
+          put(box(0.8, 2.5, 0.8), 0xd8cfbc, at, 1.25, -0.4);
+          put(box(1, 0.2, 1), 0xb8ad98, at, 2.6, -0.4);
+          put(new THREE.IcosahedronGeometry(0.28, 1), 0xf5eee2, at, 2.95, -0.4);
+        }
+      }
+    });
+  });
 }
 
-// beyond the border: trees, sidewalks, road, cars
+// Convex ring D metres outside the park, for everything beyond the border.
+const HULL = (() => {
+  const pts = [...OUTLINE].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const chain = (list) => list.reduce((h, p) => {
+    while (h.length > 1 && (h.at(-1)[0] - h.at(-2)[0]) * (p[1] - h.at(-2)[1]) <= (h.at(-1)[1] - h.at(-2)[1]) * (p[0] - h.at(-2)[0])) h.pop();
+    return [...h, p];
+  }, []).slice(0, -1);
+  return [...chain(pts), ...chain(pts.reverse())];
+})();
+function ringAt(D) {
+  return HULL.flatMap((p, i) => {
+    const a = HULL.at(i - 1), b = HULL[(i + 1) % HULL.length];
+    const from = Math.atan2(a[0] - p[0], p[1] - a[1]), turn = (Math.atan2(p[0] - b[0], b[1] - p[1]) - from + Math.PI * 2) % (Math.PI * 2);
+    const n = Math.ceil(turn / 0.2);
+    return Array.from({ length: n + 1 }, (_, k) => [p[0] + D * Math.cos(from + (turn * k) / n), p[1] + D * Math.sin(from + (turn * k) / n)]);
+  });
+}
+
+// beyond the border: trees, sidewalk, road, cars
 function addBorderland() {
-  for (let x = -70; x <= 70; x += rr(10, 14)) for (const sz of [-1, 1]) tree(x, sz * rr(43, 44.5), rr(1.2, 1.7), pick(['round', 'round', 'conifer', 'cherry']), false);
-  for (let z = -42; z <= 42; z += rr(10, 14)) for (const sx of [-1, 1]) tree(sx * rr(59, 60.5), z, rr(1.2, 1.7), pick(['round', 'round', 'conifer', 'autumn']), false);
-  // roads
-  const bandX = (x0, x1, z0, z1, y, color) => put(box(x1 - x0, 0.05, z1 - z0), color, (x0 + x1) / 2, y, (z0 + z1) / 2);
-  for (const s of [-1, 1]) {
-    const lo = 46.5, hi = 49, r0 = 49, r1 = 57;
-    bandX(-180, 180, s > 0 ? lo : -hi, s > 0 ? hi : -lo, 0.03, 0xd6cfc2);
-    bandX(-180, 180, s > 0 ? r0 : -r1, s > 0 ? r1 : -r0, 0.035, 0x4b505c);
-    for (let x = -176; x < 176; x += 7) bandX(x, x + 3.5, s * 53 - 0.15, s * 53 + 0.15, 0.065, 0xf6e9a0);
-    bandX(s > 0 ? 61 : -63.5, s > 0 ? 63.5 : -61, -46.5, 46.5, 0.032, 0xd6cfc2);
-    bandX(s > 0 ? 63.5 : -71.5, s > 0 ? 71.5 : -63.5, -49, 49, 0.035, 0x4b505c);
-    for (let z = -46; z < 46; z += 7) bandX(s * 67.5 - 0.15, s * 67.5 + 0.15, z, z + 3.5, 0.065, 0xf6e9a0);
+  along(ringAt(6.5), true, 12, (x, z) => tree(x + rr(-0.7, 0.7), z + rr(-0.7, 0.7), rr(1.2, 1.7), pick(['round', 'round', 'conifer', 'cherry']), false));
+  // shortcut: lawn and trees fill the corners the convex road cuts off, until the Eisstadion and the houses there are built
+  for (let gx = BOUNDS.minX; gx < BOUNDS.maxX; gx += 8) {
+    for (let gz = BOUNDS.minZ; gz < BOUNDS.maxZ; gz += 8) {
+      const x = gx + rr(-2, 2), z = gz + rr(-2, 2);
+      if (edge(OUTLINE, x, z).d < -6 && edge(HULL, x, z).d > -2) tree(x, z, rr(1.2, 1.7), pick(['round', 'round', 'conifer', 'autumn']), false);
+    }
   }
+  ribbon(ringAt(10.75), 2.5, 0.05, true, () => 0xd6cfc2);
+  ribbon(ringAt(16), 8, 0.05, true, () => 0x4b505c);
+  along(ringAt(16), true, 7, (x, z, tx, tz) => put(box(3.5, 0.02, 0.3), 0xf6e9a0, x, 0.07, z, { ry: Math.atan2(-tz, tx) }));
   const carCols = [0xe63946, 0xffd23f, 0x35c6ff, 0x7ed957, 0xff8a1f, 0xb065ff, 0xffffff];
   const car = (x, z, ry) => inFrame(x, 0, z, ry, () => {
     const c = pick(carCols);
@@ -759,9 +799,8 @@ function addBorderland() {
     put(box(2.0, 0.6, 1.74), 0x9bd3ee, -0.2, 1.58, 0);
     for (const [wx, wz] of [[1.35, 0.9], [-1.35, 0.9], [1.35, -0.9], [-1.35, -0.9]]) put(cyl(0.38, 0.38, 0.3, 8), 0x222222, wx, 0.38, wz, { rx: Math.PI / 2 });
   });
-  for (const s of [-1, 1]) {
-    for (let i = 0; i < 5; i++) car(rr(-60, 60), s * (51 + (i % 2) * 3.5), Math.PI / 2 * (i % 2 ? 1 : 3));
-    for (let i = 0; i < 3; i++) car(s * (65.5 + (i % 2) * 3.8), rr(-40, 40), i % 2 ? 0 : Math.PI);
+  for (const [D, dir] of [[14, 0], [18, Math.PI]]) {
+    along(ringAt(D), true, 34, (x, z, tx, tz) => { if (rng() < 0.7) car(x, z, Math.atan2(-tz, tx) + dir); });
   }
 }
 
@@ -776,7 +815,7 @@ function addSkyline() {
     g2.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g2.attributes.position.count * 2).fill(0.03), 2));
     colorize(g2, c); skyGeos.push(g2);
   };
-  const building = (cx, cz, w, d, h, color) => {
+  const building = (cx, cz, ry, w, d, h, color) => {
     const g = box(w, h, d);
     const uv = g.attributes.uv;
     for (let f = 0; f < 6; f++) {
@@ -786,19 +825,15 @@ function addSkyline() {
         else uv.setXY(i, uv.getX(i) * ((f < 2 ? d : w) / 4.5), uv.getY(i) * (h / 4));
       }
     }
-    g.translate(cx, h / 2, cz);
+    g.rotateY(ry).translate(cx, h / 2, cz);
     const g2 = g.toNonIndexed(); colorize(g2, color); skyGeos.push(g2);
     const roof = rng();
-    if (roof < 0.4) plain(cone(Math.max(w, d) * 0.78, Math.min(w, d) * 0.55, 4).rotateY(Math.PI / 4), pick(roofCols), cx, h + Math.min(w, d) * 0.275, cz);
-    else if (roof < 0.7) plain(box(w * 0.5, 2.2, d * 0.5), 0x9aa3ab, cx, h + 1.1, cz);
+    if (roof < 0.4) plain(cone(Math.max(w, d) * 0.78, Math.min(w, d) * 0.55, 4).rotateY(Math.PI / 4 + ry), pick(roofCols), cx, h + Math.min(w, d) * 0.275, cz);
+    else if (roof < 0.7) plain(box(w * 0.5, 2.2, d * 0.5).rotateY(ry), 0x9aa3ab, cx, h + 1.1, cz);
     else if (roof < 0.8) { plain(cyl(w * 0.2, w * 0.2, 3, 8), 0xb04a3a, cx, h + 1.5, cz); plain(cone(w * 0.26, 2, 8), 0x7a4a3a, cx, h + 4, cz); }
   };
-  const run = (fn, lo, hi, step) => { for (let t = lo; t < hi; t += step) { const sz = rr(9, 15); fn(t + sz / 2, sz); t += sz - step; } };
-  for (const s of [-1, 1]) {
-    run((x, w) => { const d = rr(9, 14); building(x, s * (61 + d / 2), w, d, rr(12, 26), pick(pastel)); }, -175, 175, 1.2);
-    run((x, w) => { const d = rr(10, 16); building(x, s * (88 + d / 2), w, d, rr(28, 52), pick(pastel)); }, -190, 190, 1.2);
-    run((z, w) => { const d = rr(9, 14); building(s * (75 + d / 2), z, d, w, rr(12, 28), pick(pastel)); }, -55, 55, 1.2);
-    run((z, w) => { const d = rr(10, 16); building(s * (100 + d / 2), z, d, w, rr(28, 50), pick(pastel)); }, -90, 90, 1.2);
+  for (const [D, pitch, lo, hi] of [[30, 13, 12, 26], [59, 14, 28, 52]]) {
+    along(ringAt(D), true, pitch, (x, z, tx, tz) => building(x, z, Math.atan2(-tz, tx), rr(9, pitch - 0.6), rr(9, 14), rr(lo, hi), pick(pastel)));
   }
   return skyGeos;
 }
@@ -860,7 +895,7 @@ function addWater(root) {
       wIdx.push(a, b, c, b, d, c);
     }
   }
-  wBase.forEach((p, i) => { wUv[i * 2] = p[0] / 14; wUv[i * 2 + 1] = p[1] / 14; wEdge[i] = i ? Math.ceil(i / NP) / RINGS : 0; });
+  wBase.forEach((p, i) => { wUv[i * 2] = p[0] / 14; wUv[i * 2 + 1] = p[1] / 14; wEdge[i] = Math.max(0, 1 + pondGap(p[0], p[1]) / 12); });
   const wGeo = new THREE.BufferGeometry();
   wGeo.setAttribute('position', new THREE.BufferAttribute(wPos, 3));
   wGeo.setAttribute('uv', new THREE.BufferAttribute(wUv, 2));
@@ -911,7 +946,7 @@ function addWater(root) {
 function addLilyPads(root) {
   const padGeo = new THREE.CircleGeometry(0.62, 12, 0.25, Math.PI * 2 - 0.5); padGeo.rotateX(-Math.PI / 2);
   const pads = [];
-  for (const [cx, cz] of [[-6, 5], [7, -5.5], [-8, -4.5], [5, 6.3], [-2, 7.5]]) {
+  for (const [cx, cz] of [[-6, 1], [4, -3], [0, 7], [14, -17], [18, -8], [21, -15]]) {
     for (let i = 0; i < 5; i++) {
       const x = cx + rr(-2.3, 2.3), z = cz + rr(-1.8, 1.8);
       if (pondGap(x, z) < -2.2 && Math.hypot(x - ISLAND.x, z - ISLAND.z) > 4.2) pads.push({ x, z, s: rr(0.7, 1.3), r: rr(0, 6.28), ph: rr(0, 6.28), f: rng() < 0.45 });
@@ -939,11 +974,11 @@ function addLilyPads(root) {
   return (dt, t) => setPads(t);
 }
 
-function addButterflies(root) {
+function addButterflies(root, spots) {
   const bflyGeo = new THREE.BufferGeometry();
   bflyGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0.22, 0.05, 0.12, 0.2, 0.0, -0.12, 0, 0, 0, -0.22, 0.05, 0.12, -0.2, 0.0, -0.12], 3));
   const flies = [];
-  [[-47, 14], [47, 14], [-4.5, 34], [4.5, -34], [-38, -4], [-38, -20], [24, -33], [-24, 33]].forEach(([x, z], i) => {
+  spots.slice(0, 8).forEach(([x, z], i) => {
     const m = new THREE.Mesh(bflyGeo, new THREE.MeshBasicMaterial({ color: pick([0xffd23f, 0xff7ac2, 0x7ad0ff, 0xffffff, 0xff8a1f]), side: THREE.DoubleSide }));
     m.userData = { x, z, ph: i * 1.7, sp: rr(0.5, 0.9), r: rr(1.5, 3) };
     root.add(m); flies.push(m);
@@ -969,14 +1004,14 @@ function addScatter(root) {
   };
   let n = 0;
   for (let i = 0; i < 900 && n < 260; i++) {
-    const x = rr(-50, 50), z = rr(-36, 36);
-    if (pondGap(x, z) < 1 || distPath(x, z) < 2.2) continue;
+    const x = rr(BOUNDS.minX, BOUNDS.maxX), z = rr(BOUNDS.minZ, BOUNDS.maxZ);
+    if (edge(OUTLINE, x, z).d < 0.5 || pondGap(x, z) < 1 || distPath(x, z) < 2.2) continue;
     tuft(x, z, pick([0x4aaf34, 0x6bcf45, 0x39992f])); n++;
   }
   n = 0;
   for (let i = 0; i < 900 && n < 150; i++) {
-    const x = rr(-50, 50), z = rr(-36, 36);
-    if (pondGap(x, z) < 1 || distPath(x, z) < 2.2) continue;
+    const x = rr(BOUNDS.minX, BOUNDS.maxX), z = rr(BOUNDS.minZ, BOUNDS.maxZ);
+    if (edge(OUTLINE, x, z).d < 0.5 || pondGap(x, z) < 1 || distPath(x, z) < 2.2) continue;
     put(new THREE.IcosahedronGeometry(0.075, 0), pick([0xffffff, 0xffe14a, 0xff9ec0, 0xc08bff]), x, 0.17, z, { to: parts });
     n++;
   }
@@ -994,13 +1029,13 @@ function addGrass(root) {
   blade.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 0.5, 1, 0.5, 0.5, 1], 2));
   blade.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(15).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
   blade.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4]);
-  const onGrass = (x, z) => pondGap(x, z) > 0.6 && distPath(x, z) > PATH_W / 2 + 0.25
-    && Math.hypot(x - PLAZA.x, z - PLAZA.z) > 7 && Math.hypot((x - KIOSK.x + 1) / 1.0, (z - KIOSK.z + 4.2) / 0.62) > 5.4
-    && !(Math.abs(x - PLAY.x) < 7.6 && Math.abs(z - PLAY.z + 0.5) < 5.6) && !(Math.abs(x + 16) < 2 && Math.abs(z - 26) < 1.6)
+  const onGrass = (x, z) => edge(OUTLINE, x, z).d > 0.1 && pondGap(x, z) > 0.6 && distPath(x, z) > PATH_W / 2 + 0.25
+    && Math.hypot(x - PLAZA.x, z - PLAZA.z) > 7 && Math.hypot((x - KIOSK.x + 1) / 1.0, (z - KIOSK.z - 4.2) / 0.62) > 5.4
+    && !(Math.abs(x - PLAY.x) < 7.6 && Math.abs(z - PLAY.z + 0.5) < 5.6) && !(Math.abs(x - PICNIC.x) < 2 && Math.abs(z - PICNIC.z) < 1.6)
     && !colliders.some((c) => (c.r !== undefined ? Math.hypot(x - c.x, z - c.z) < c.r : Math.abs(x - c.x) < c.hx && Math.abs(z - c.z) < c.hz));
   const spots = [];
   for (let i = 0; i < 140000 && spots.length < 42000; i++) {
-    const x = (R() * 2 - 1) * (HALF_X + 2), z = (R() * 2 - 1) * (HALF_Z + 2);
+    const x = BOUNDS.minX + R() * (BOUNDS.maxX - BOUNDS.minX), z = BOUNDS.minZ + R() * (BOUNDS.maxZ - BOUNDS.minZ);
     if (onGrass(x, z)) spots.push([x, z]);
   }
   const mat = toon({ side: THREE.DoubleSide, depthWrite: false });
@@ -1048,22 +1083,33 @@ export function buildPark(scene) {
   addFountain();
   addPlayground();
   addKiosk();
-  addRingFurniture();
+  addPathFurniture();
   addCover();
   addTrees();
+  const beds = scatter(12, 1.6, 1.5, (x, z) => flowerbed(x, z, 1.6));
   addPondDressing();
   addIsland();
   addFence();
   addBorderland();
   finalizeMeshes(root, addSkyline());
-  const updaters = [updateClouds, addWater(root), addLilyPads(root), addButterflies(root)];
+  const updaters = [updateClouds, addWater(root), addLilyPads(root), addButterflies(root, beds)];
   addScatter(root);
   updaters.push(addGrass(root));
 
   const cols = colliders; // this build's list; module state is replaced by the next build
   const projectileColliders = [...cols, { ...ISLAND, h: 0 }];
+  const blocked = (x, z, y = 0, pad = 0) => cols.some((c) => y <= c.h && (c.r !== undefined
+    ? Math.hypot(x - c.x, z - c.z) < c.r + pad
+    : Math.abs(x - c.x) < c.hx + pad && Math.abs(z - c.z) < c.hz + pad))
+    || (y <= WALL_H && edge(OUTLINE, x, z).d < pad);
+  const shoreSpots = [];
+  along(POND_PTS, true, 3, (x, z, tx, tz) => {
+    const p = { x: x + tz * 5, z: z - tx * 5 };
+    if (!blocked(p.x, p.z, 0, 1.5) && pondGap(p.x, p.z) > 4) shoreSpots.push(p);
+  });
   return {
-    bounds: { halfX: HALF_X, halfZ: HALF_Z },
+    outline: OUTLINE,
+    bounds: BOUNDS,
     colliders,
     canopies,
     isWater,
@@ -1071,12 +1117,20 @@ export function buildPark(scene) {
     teamSpawns: SPAWNS.map((s) => ({ ...s })),
     pickupSpots: PICKUPS.map((s) => ({ ...s })),
     perch: { x: ISLAND.x - 0.2 + 2.5, y: 6.2, z: ISLAND.z + 0.1 },
-    // true when a body at height y with extra margin pad touches a collider
-    blocked: (x, z, y = 0, pad = 0) => cols.some((c) => y <= c.h && (c.r !== undefined
-      ? Math.hypot(x - c.x, z - c.z) < c.r + pad
-      : Math.abs(x - c.x) < c.hx + pad && Math.abs(z - c.z) < c.hz + pad)),
-    obstacleHit: (from, delta, pad = 0) => obstacleHit(cols, from, delta, pad),
-    projectileObstacleHit: (from, delta) => obstacleHit(projectileColliders, from, delta, 0),
+    // open ground around the pond, where everyone lines up for the boss
+    shoreSpots,
+    // true when a body at height y with extra margin pad touches a collider or the border
+    blocked,
+    // pushes a position back until it is pad metres inside the border
+    keepInside(p, pad) {
+      for (let i = 0; i < 2; i++) { // twice: a corner has two sides
+        const e = edge(OUTLINE, p.x, p.z);
+        if (e.d >= pad) return;
+        p.x += e.nx * (pad - e.d); p.z += e.nz * (pad - e.d);
+      }
+    },
+    obstacleHit: (from, delta, pad = 0) => Math.min(wallHit(from, delta, pad), obstacleHit(cols, from, delta, pad)),
+    projectileObstacleHit: (from, delta) => Math.min(wallHit(from, delta, 0), obstacleHit(projectileColliders, from, delta, 0)),
     update(dt, t) { for (const u of updaters) u(dt, t); },
   };
 }

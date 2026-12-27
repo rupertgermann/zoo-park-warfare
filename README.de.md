@@ -74,14 +74,15 @@ Starte für Browser-Werkzeuge, die den Dev-Server brauchen, `npm run dev`.
 | `node tools/look.mjs <tag> [--dpr 2] [--lang de]` | Feste Screenshots von Menü, Match, Teich und Boss, mit Bildrate und Draw Calls |
 | `node tools/legs.mjs <tag> [neigung] [ids]` | Nahaufnahmen, die prüfen, ob die Beine am Körper sitzen |
 | `node tools/audio-test.js` | Prüft Soundeffekte, Musik und gespeicherte Audioeinstellungen |
+| `node tools/osm-park.mjs [--in overpass.json]` | Holt den Zoopark aus OpenStreetMap und schreibt `src/zoopark.js`. Braucht keinen Dev-Server |
 | `node tools/chat-lines.mjs [de\|en]` | Gibt alle Bot-Chat-Zeilen aus und schlägt bei fehlenden Übersetzungen oder unbekannten Platzhaltern fehl. Braucht keinen Dev-Server |
 
 `docs/brief.md` beschreibt die Schnittstellen der Module. `src/species.js` enthält die Werte aller Fraktionen, `src/i18n.js` alle Texte in beiden Sprachen.
 
 ## Lizenz
 
-Quellcode und Screenshots des Spiels stehen unter der [MIT-Lizenz](LICENSE). three.js behält seinen eigenen MIT-Copyright-Hinweis, siehe [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Die Einzeldatei-Version enthält beide Lizenztexte.
+Quellcode und Screenshots des Spiels stehen unter der [MIT-Lizenz](LICENSE). Die Kartendaten des Parks in `src/zoopark.js` stammen von © OpenStreetMap-Mitwirkenden und stehen unter der [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). three.js behält seinen eigenen MIT-Copyright-Hinweis, siehe [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Die Einzeldatei-Version enthält beide Lizenztexte.
 
 ## Credits
 
-Zoo Park Warfare ist von [Karen Warfare](https://karenwarfare.fun/) inspiriert. Gebaut mit [three.js](https://threejs.org/) und [Vite](https://vite.dev/). Die Lizenz von three.js, das im gebauten Spiel enthalten ist, steht in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Zoo Park Warfare ist von [Karen Warfare](https://karenwarfare.fun/) inspiriert. Die Map beruht auf dem echten Zoopark in Düsseldorf, mit Daten von [OpenStreetMap](https://www.openstreetmap.org/copyright). Gebaut mit [three.js](https://threejs.org/) und [Vite](https://vite.dev/). Die Lizenz von three.js, das im gebauten Spiel enthalten ist, steht in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
