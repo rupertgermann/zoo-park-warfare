@@ -2,7 +2,7 @@
 
 ## OpenStreetMap
 
-The shape of the park (border, pond, island and paths in `src/zoopark.js`) comes from [OpenStreetMap](https://www.openstreetmap.org/copyright). © OpenStreetMap contributors. This data file is available under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). The rest of the game is not affected by that license.
+The shape of the park (border, pond, island and paths) and its surroundings (streets and the footprint of the Eisstadion) in `src/zoopark.js` come from [OpenStreetMap](https://www.openstreetmap.org/copyright). © OpenStreetMap contributors. This data file is available under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). The rest of the game is not affected by that license.
 
 ## three.js
 

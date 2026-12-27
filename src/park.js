@@ -5,13 +5,14 @@
 import * as THREE from 'three';
 import { toon } from './toon.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { OUTLINE, POND, ISLAND as ISLE, PATHS } from './zoopark.js';
+import { OUTLINE, POND, ISLAND as ISLE, PATHS, STREETS, STADIUM, ANNEX } from './zoopark.js';
 import { mulberry32, grassTexture, waterTexture, signAtlas, signUV, windowTexture, SIGN } from './park-textures.js';
 
 const SURF_Y = -0.2; // visible water surface
 const WATER_LEVEL = -0.35; // where swimmers' roots sit
 const BED_Y = -1.3;
 const WALL_H = 4; // the border stops everything below this height
+const HEDGE_H = 1.7; // the hedge along it; shots may pass above
 
 const ISLAND = { ...ISLE, r: 2.6 };
 const PLAZA = { x: 40.5, z: -46 };
@@ -254,7 +255,7 @@ function obstacleHit(colliders, from, delta, pad) {
 }
 
 // First contact with the border along from + delta * t, or Infinity when clear or above it.
-function wallHit(from, delta, pad) {
+function wallHit(from, delta, pad, top = WALL_H) {
   let first = Infinity;
   for (let i = 0; i < OUTLINE.length; i++) {
     const [ax, az] = OUTLINE.at(i - 1), len = Math.hypot(OUTLINE[i][0] - ax, OUTLINE[i][1] - az);
@@ -262,7 +263,7 @@ function wallHit(from, delta, pad) {
     const speed = delta.x * tz - delta.z * tx, room = (from.z - az) * tx - (from.x - ax) * tz;
     if (speed <= 0 || room < 0) continue;
     const t = Math.max(0, (room - pad) / speed);
-    if (t > 1 || t >= first || from.y + delta.y * t > WALL_H) continue;
+    if (t > 1 || t >= first || from.y + delta.y * t > top) continue;
     const s = (from.x + delta.x * t - ax) * tx + (from.z + delta.z * t - az) * tz;
     if (s >= -pad && s <= len + pad) first = t;
   }
@@ -739,17 +740,26 @@ function addFence() {
     const h0 = (ax - px) * tz - (az - pz) * tx > 0 ? 0.5 : -0.2, h1 = tx * (nz - bz) - tz * (nx - bx) > 0 ? 0.5 : -0.2;
     // local frame: +x along the border, -z outward
     inFrame((ax + bx) / 2, 0, (az + bz) / 2, Math.atan2(-tz, tx), () => {
-      put(box(len + h0 + h1, 2.2, 3), 0x2c8a3a, (h1 - h0) / 2, 1.1, -1.7, { jit: 0.04 });
-      for (let x = -len / 2 + 1; x <= len / 2; x += 2.1) put(blob(1.35, 0.5), pick(GREENS), x, 2.25, -1.7 + rr(-0.3, 0.3), { jit: 0.12, sy: 0.85 });
+      const doors = gates.map((q) => [(q[0] - (ax + bx) / 2) * tx + (q[1] - (az + bz) / 2) * tz, (q[0] - ax) * tz - (q[1] - az) * tx])
+        .filter(([x, off]) => Math.abs(off) < 0.1 && Math.abs(x) <= len / 2).map(([x]) => x).sort((a, b) => a - b);
+      let from = -len / 2 - h0;
+      for (const x of [...doors, len / 2 + h1 + 1.6]) { // the hedge leaves the gates open
+        const to = x - 1.6;
+        if (to > from) put(box(to - from, 1.1, 3), 0x2c8a3a, (from + to) / 2, 0.55, -1.7, { jit: 0.04 });
+        from = x + 1.6;
+      }
+      for (let x = -len / 2 + 1; x <= len / 2; x += 2.1) {
+        if (doors.some((q) => Math.abs(x - q) < 2.6)) continue;
+        put(blob(1.35, 0.5), pick(GREENS), x, 1.05, -1.7 + rr(-0.3, 0.3), { jit: 0.12, sy: 0.5 });
+      }
       for (const y of [0.35, 0.8]) put(box(len, 0.08, 0.1), 0xf3efe4, 0, y, 0.07);
       put(box(0.24, 1.25, 0.24), 0xfaf6ea, len / 2, 0.62, 0.04);
       for (let x = -len / 2 + 0.55; x < len / 2 - 0.2; x += 0.55) {
         const wx = (ax + bx) / 2 + tx * x, wz = (az + bz) / 2 + tz * x, g = gates.some((q) => Math.hypot(wx - q[0], wz - q[1]) < 1.7);
         put(box(0.2, g ? 1.5 : 1.05, 0.07), g ? 0x2d6e4f : 0xfaf6ea, x, g ? 0.75 : 0.52, 0.02, { jit: g ? 0 : 0.03 });
       }
-      for (const q of gates) {
-        const x = (q[0] - (ax + bx) / 2) * tx + (q[1] - (az + bz) / 2) * tz;
-        if (Math.hypot(q[0] - (ax + bx) / 2 - tx * x, q[1] - (az + bz) / 2 - tz * x) > 0.1 || Math.abs(x) > len / 2) continue;
+      for (const x of doors) {
+        put(box(PATH_W, 0.04, 3.6), 0xe2cd9a, x, 0.02, -1.8);
         for (const at of [x - 2, x + 2]) {
           put(box(0.8, 2.5, 0.8), 0xd8cfbc, at, 1.25, -0.4);
           put(box(1, 0.2, 1), 0xb8ad98, at, 2.6, -0.4);
@@ -778,30 +788,179 @@ function ringAt(D) {
   });
 }
 
-// beyond the border: trees, sidewalk, road, cars
-function addBorderland() {
-  along(ringAt(6.5), true, 12, (x, z) => tree(x + rr(-0.7, 0.7), z + rr(-0.7, 0.7), rr(1.2, 1.7), pick(['round', 'round', 'conifer', 'cherry']), false));
-  // shortcut: lawn and trees fill the corners the convex road cuts off, until the Eisstadion and the houses there are built
-  for (let gx = BOUNDS.minX; gx < BOUNDS.maxX; gx += 8) {
-    for (let gz = BOUNDS.minZ; gz < BOUNDS.maxZ; gz += 8) {
-      const x = gx + rr(-2, 2), z = gz + rr(-2, 2);
-      if (edge(OUTLINE, x, z).d < -6 && edge(HULL, x, z).d > -2) tree(x, z, rr(1.2, 1.7), pick(['round', 'round', 'conifer', 'autumn']), false);
+// ---------- the streets along the border, with the Eisstadion and the tram ----------
+const BREHM = STREETS.find((s) => s.name === 'Brehmstraße');
+// the plot of the Eisstadion: the notch in the west border and its side along Brehmstraße
+const YARD = [...OUTLINE.slice(-3), ...OUTLINE.slice(0, 4), [-49, -40], [-42, 25]];
+
+// metres from (x, z) to the nearest roadside, < 0 on a road; skip leaves one street out
+function roadGap(x, z, skip) {
+  let best = Infinity;
+  for (const s of STREETS) {
+    if (s === skip) continue;
+    for (let i = 1; i < s.pts.length; i++) {
+      const [ax, az] = s.pts[i - 1], dx = s.pts[i][0] - ax, dz = s.pts[i][1] - az;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+      best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t) - s.w / 2);
     }
   }
-  ribbon(ringAt(10.75), 2.5, 0.05, true, () => 0xd6cfc2);
-  ribbon(ringAt(16), 8, 0.05, true, () => 0x4b505c);
-  along(ringAt(16), true, 7, (x, z, tx, tz) => put(box(3.5, 0.02, 0.3), 0xf6e9a0, x, 0.07, z, { ry: Math.atan2(-tz, tx) }));
-  const carCols = [0xe63946, 0xffd23f, 0x35c6ff, 0x7ed957, 0xff8a1f, 0xb065ff, 0xffffff];
-  const car = (x, z, ry) => inFrame(x, 0, z, ry, () => {
-    const c = pick(carCols);
+  return best;
+}
+// true inside a hall, which rises above the border wall: keeps the camera of flying players out
+function inHall(x, z, y, pad) {
+  return [[STADIUM, 10.8, 1.2], [ANNEX, 4.7, 0.2]].some(([h, top, sign]) => {
+    const dx = x - h.x, dz = z - h.z, c = Math.cos(h.ry), s = Math.sin(h.ry);
+    return y <= top + pad && Math.abs(dx * c - dz * s) < h.w / 2 + sign + pad && Math.abs(dx * s + dz * c) < h.d / 2 + pad;
+  });
+}
+// parallel line, d metres to the right of the walking direction
+function shifted(pts, d) {
+  return pts.map((p, i) => {
+    const a = pts[Math.max(i - 1, 0)], b = pts[Math.min(i + 1, pts.length - 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    return [p[0] - (b[1] - a[1]) / l * d, p[1] + (b[0] - a[0]) / l * d];
+  });
+}
+// Brehmstraße with rounded corners, for rails and trams
+const TRACK = BREHM.pts.flatMap((p, i, pts) => {
+  if (!i || i === pts.length - 1) return [p];
+  const toward = (q) => { const k = 8 / Math.hypot(q[0] - p[0], q[1] - p[1]); return [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k]; };
+  const a = toward(pts[i - 1]), b = toward(pts[i + 1]);
+  return [0, 0.25, 0.5, 0.75, 1].map((t) => [0, 1].map((c) => (1 - t) ** 2 * a[c] + 2 * t * (1 - t) * p[c] + t * t * b[c]));
+});
+const TRACK_OFF = 1.8; // each track's distance from the middle of the road
+
+function car(x, z, ry) {
+  inFrame(x, 0, z, ry, () => {
+    const c = pick([0xe63946, 0xffd23f, 0x35c6ff, 0x7ed957, 0xff8a1f, 0xb065ff, 0xffffff]);
     put(box(4.2, 0.9, 1.9), c, 0, 0.75, 0, { jit: 0.04 });
     put(box(2.2, 0.8, 1.7), c, -0.2, 1.55, 0, { jit: 0.04 });
     put(box(2.0, 0.6, 1.74), 0x9bd3ee, -0.2, 1.58, 0);
     for (const [wx, wz] of [[1.35, 0.9], [-1.35, 0.9], [1.35, -0.9], [-1.35, -0.9]]) put(cyl(0.38, 0.38, 0.3, 8), 0x222222, wx, 0.38, wz, { rx: Math.PI / 2 });
   });
-  for (const [D, dir] of [[14, 0], [18, Math.PI]]) {
-    along(ringAt(D), true, 34, (x, z, tx, tz) => { if (rng() < 0.7) car(x, z, Math.atan2(-tz, tx) + dir); });
+}
+
+// roads, sidewalks, street trees and cars; Brehmstraße also gets rails and overhead wires
+function addStreets() {
+  const road = (pts, w, y, color) => pts.forEach((p, i) => {
+    if (i) ribbon([pts[i - 1], p], w, y, false, () => color);
+    disc(p[0], p[1], w / 2, y, color, 24);
+  });
+  for (const s of STREETS) {
+    road(s.pts, s.w + 4, 0.045, 0xd6cfc2);
+    road(s.pts, s.w, 0.1, 0x4b505c);
+    const lines = s === BREHM ? [-3.7, 3.7] : [0], lane = s === BREHM ? 5.1 : s.w / 4;
+    along(s.pts, false, 7, (x, z, tx, tz) => {
+      if (roadGap(x, z, s) > 1) for (const o of lines) put(box(3.2, 0.02, 0.25), 0xf6e9a0, x - tz * o, 0.115, z + tx * o, { ry: Math.atan2(-tz, tx) });
+    });
+    for (const dir of [1, -1]) { // drive on the right
+      along(s.pts, false, 19, (x, z, tx, tz) => {
+        if (rng() < 0.6 && roadGap(x, z, s) > 3) car(x - tz * lane * dir, z + tx * lane * dir, Math.atan2(-tz, tx) + (dir > 0 ? 0 : Math.PI));
+      });
+      along(s.pts, false, 13, (x, z, tx, tz) => {
+        const o = (s.w / 2 + 1.1) * dir, px = x - tz * o, pz = z + tx * o;
+        if (edge(OUTLINE, px, pz).d < -8 && roadGap(px, pz) > 1) tree(px, pz, rr(0.9, 1.25), pick(['round', 'round', 'cherry', 'autumn']), false);
+      });
+    }
   }
+  const beam = (a, b, y, t, color) => put(box(Math.hypot(b[0] - a[0], b[1] - a[1]), t, t), color, (a[0] + b[0]) / 2, y, (a[1] + b[1]) / 2, { ry: Math.atan2(a[1] - b[1], b[0] - a[0]) });
+  for (const side of [-TRACK_OFF, TRACK_OFF]) {
+    for (const rail of [-0.72, 0.72]) ribbon(shifted(TRACK, side + rail), 0.16, 0.125, false, () => 0xc3cad3);
+    shifted(TRACK, side).forEach((p, i, line) => { if (i) beam(line[i - 1], p, 5.3, 0.06, 0x2a2f3a); });
+  }
+  along(BREHM.pts, false, 21, (x, z, tx, tz) => {
+    if (roadGap(x, z, BREHM) < 2) return;
+    const [a, b] = [-1, 1].map((k) => [x - tz * k * (BREHM.w / 2 + 0.6), z + tx * k * (BREHM.w / 2 + 0.6)]);
+    for (const p of [a, b]) put(cyl(0.1, 0.15, 6.2, 6), 0x4b5a52, p[0], 3.1, p[1]);
+    beam(a, b, 5.8, 0.06, 0x2a2f3a);
+  });
+}
+
+// the Eisstadion with its smaller halls and car park; only the footprint is real, the look is invented
+function addStadium() {
+  const lot = new THREE.ShapeGeometry(new THREE.Shape(YARD.map(([x, z]) => new THREE.Vector2(x, -z))));
+  put(lot, 0xcfc8bb, 0, 0.03, 0, { rx: -Math.PI / 2 });
+  const vault = (w, d, h, color, z = 0) => put(new THREE.CylinderGeometry(1, 1, d, 20, 1, false, Math.PI / 2, Math.PI), color, 0, 7.2, z, { rx: Math.PI / 2, sx: w / 2, sz: h });
+  const { x, z, w, d, ry } = STADIUM;
+  inFrame(x, 0, z, ry, () => {
+    put(box(w, 3, d), 0xb9b4aa, 0, 1.5, 0);
+    put(box(w - 0.5, 1.5, d - 0.5), 0x9bd3ee, 0, 3.7, 0);
+    for (let k = -d / 2 + 0.3; k < d / 2; k += (d - 0.6) / 8) put(box(w - 0.1, 1.5, 0.4), 0xf2eee4, 0, 3.7, k);
+    put(box(w, 2.8, d), 0xf2eee4, 0, 5.8, 0);
+    put(box(w + 0.1, 0.4, d + 0.1), 0xffd23f, 0, 4.9, 0);
+    put(box(w + 0.1, 0.4, d + 0.1), 0xd8232a, 0, 5.3, 0);
+    vault(w + 1, d + 1, 3.4, 0x7fb4dc);
+    for (let k = 0; k <= 6; k++) vault(w + 1.4, 0.5, 3.6, 0xf7fbff, (k / 6 - 0.5) * (d + 0.4));
+    for (const side of [1, -1]) {
+      put(box(0.3, 4.4, 8.6), 0x0a2a5c, side * (w / 2 + 0.85), 6.6, 0);
+      signFace(SIGN.eisstadion, 8.2, 4.1, side * (w / 2 + 1.03), 6.6, 0, { ry: side * Math.PI / 2 });
+    }
+    put(box(0.4, 2.3, 7), 0x2b3a55, -w / 2, 1.2, 0);
+    put(box(2.4, 0.25, 8), 0xd8232a, -w / 2 - 1.1, 2.6, 0);
+  });
+  inFrame(ANNEX.x, 0, ANNEX.z, ANNEX.ry, () => {
+    put(box(ANNEX.w, 4.4, ANNEX.d), 0xe4dccb, 0, 2.2, 0);
+    put(box(ANNEX.w + 0.1, 0.8, ANNEX.d - 1.5), 0x9bd3ee, 0, 3.2, 0);
+    put(box(ANNEX.w + 0.5, 0.35, ANNEX.d + 0.5), 0x8f99a3, 0, 4.5, 0);
+  });
+  inFrame(-31.5, 0, 14.5, ry, () => { // car park south of the hall
+    put(box(18, 0.04, 9.4), 0x5a5f6b, 0, 0.04, 0);
+    for (let i = 0; i < 6; i++) for (const s of [-1, 1]) {
+      put(box(0.14, 0.02, 4), 0xffffff, -7.5 + i * 3, 0.07, s * 2.6);
+      if (i < 5 && rng() < 0.7) car(-6 + i * 3, s * 2.6, s * Math.PI / 2);
+    }
+  });
+}
+
+// two articulated trams that pass the park in turn; returns the per-frame updater
+function addTram(root) {
+  const CAR = 7.6, SPEED = 10; // metres, metres per second
+  const body = (end) => {
+    const parts = [], add = (g, c, x, y, z = 0, o = {}) => put(g, c, x, y, z, { ...o, to: parts });
+    add(box(7.1, 0.5, 2.1), 0x2a2f3a, 0, 0.35);
+    add(box(7.2, 1.2, 2.4), 0xd8232a, 0, 1.15);
+    add(box(7.22, 0.18, 2.44), 0xfff6e0, 0, 1.7);
+    add(box(7.1, 1.1, 2.3), 0x35506e, 0, 2.3);
+    for (const x of [-3.4, -1.2, 1.2, 3.4]) add(box(0.3, 1.1, 2.36), 0xfff6e0, x, 2.3);
+    add(box(7.2, 0.4, 2.4), 0xfff6e0, 0, 3.0);
+    add(box(4.6, 0.35, 1.5), 0x9aa3ab, 0, 3.35);
+    if (end) { // +x is the driver's end, -x the joint
+      add(box(0.7, 1.3, 2.1), 0xd8232a, 3.75, 1.05); add(box(0.5, 1.2, 1.9), 0x35506e, 3.7, 2.3); add(box(0.5, 0.35, 1.9), 0xffb52e, 3.7, 3.0);
+      for (const z of [-0.7, 0.7]) add(box(0.1, 0.28, 0.4), 0xfffbe0, 4.12, 0.95, z);
+      add(box(0.8, 2.5, 1.9), 0x23262f, -3.8, 1.7);
+    } else {
+      for (const s of [-1, 1]) add(box(1.9, 0.08, 0.08), 0x2a2f3a, s * 0.1, 4.3, 0, { rz: s * 0.9 });
+      add(box(0.12, 0.08, 1.7), 0x2a2f3a, 0, 5.2);
+    }
+    return mergeGeometries(parts);
+  };
+  const mat = toon({ vertexColors: true });
+  const ends = new THREE.InstancedMesh(body(true), mat, 4), mids = new THREE.InstancedMesh(body(false), mat, 2);
+  for (const m of [ends, mids]) { m.frustumCulled = false; root.add(m); }
+  const lines = [shifted(TRACK, TRACK_OFF), shifted(TRACK, -TRACK_OFF).reverse()].map((pts) => ({
+    pts, total: pts.slice(1).reduce((sum, p, i) => sum + Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1]), 0),
+  }));
+  // point s metres along a line; s < 0 lies before its start
+  const at = ({ pts }, s) => {
+    for (let i = 1; ; i++) {
+      const [ax, az] = pts[i - 1], dx = pts[i][0] - ax, dz = pts[i][1] - az, len = Math.hypot(dx, dz);
+      if (s <= len || i === pts.length - 1) return [ax + dx * s / len, az + dz * s / len];
+      s -= len;
+    }
+  };
+  const o = new THREE.Object3D();
+  return (dt, t) => {
+    lines.forEach((line, k) => {
+      const s = (t * SPEED + line.total * (k ? 0.95 : 0.45)) % line.total; // starts over at the far end, behind the houses
+      for (let i = 0; i < 3; i++) {
+        const a = at(line, s - i * CAR), b = at(line, s - (i + 1) * CAR);
+        o.position.set((a[0] + b[0]) / 2, 0.12, (a[1] + b[1]) / 2);
+        o.rotation.y = Math.atan2(b[1] - a[1], a[0] - b[0]) + (i === 2 ? Math.PI : 0);
+        o.updateMatrix();
+        if (i === 1) mids.setMatrixAt(k, o.matrix); else ends.setMatrixAt(k * 2 + i / 2, o.matrix);
+      }
+    });
+    ends.instanceMatrix.needsUpdate = mids.instanceMatrix.needsUpdate = true;
+  };
 }
 
 // skyline buildings (own material: window texture x vertex colour)
@@ -832,8 +991,18 @@ function addSkyline() {
     else if (roof < 0.7) plain(box(w * 0.5, 2.2, d * 0.5).rotateY(ry), 0x9aa3ab, cx, h + 1.1, cz);
     else if (roof < 0.8) { plain(cyl(w * 0.2, w * 0.2, 3, 8), 0xb04a3a, cx, h + 1.5, cz); plain(cone(w * 0.26, 2, 8), 0x7a4a3a, cx, h + 4, cz); }
   };
-  for (const [D, pitch, lo, hi] of [[30, 13, 12, 26], [59, 14, 28, 52]]) {
-    along(ringAt(D), true, pitch, (x, z, tx, tz) => building(x, z, Math.atan2(-tz, tx), rr(9, pitch - 0.6), rr(9, 14), rr(lo, hi), pick(pastel)));
+  const lots = [];
+  const house = (x, z, ry, gap, w, d, lo, hi) => {
+    if (roadGap(x, z) < 7.3 || edge(OUTLINE, x, z).d > -14 || edge(YARD, x, z).d > -7) return;
+    if (lots.some((q) => Math.hypot(x - q[0], z - q[1]) < gap)) return;
+    lots.push([x, z]);
+    building(x, z, ry, w, d, rr(lo, hi), pick(pastel));
+  };
+  for (const s of STREETS) for (const side of [1, -1]) { // closed rows of houses along the streets
+    along(shifted(s.pts, side * (s.w / 2 + 7.4)), false, 9.6, (x, z, tx, tz) => house(x, z, Math.atan2(-tz, tx), 9.4, 9.6, 10, 11, 19));
+  }
+  for (const [D, pitch, lo, hi] of [[44, 13, 16, 28], [62, 14, 28, 52]]) {
+    along(ringAt(D), true, pitch, (x, z, tx, tz) => house(x, z, Math.atan2(-tz, tx), 12.5, rr(9, pitch - 0.6), rr(9, 13), lo, hi));
   }
   return skyGeos;
 }
@@ -1090,9 +1259,10 @@ export function buildPark(scene) {
   addPondDressing();
   addIsland();
   addFence();
-  addBorderland();
+  addStreets();
+  addStadium();
   finalizeMeshes(root, addSkyline());
-  const updaters = [updateClouds, addWater(root), addLilyPads(root), addButterflies(root, beds)];
+  const updaters = [updateClouds, addTram(root), addWater(root), addLilyPads(root), addButterflies(root, beds)];
   addScatter(root);
   updaters.push(addGrass(root));
 
@@ -1101,7 +1271,7 @@ export function buildPark(scene) {
   const blocked = (x, z, y = 0, pad = 0) => cols.some((c) => y <= c.h && (c.r !== undefined
     ? Math.hypot(x - c.x, z - c.z) < c.r + pad
     : Math.abs(x - c.x) < c.hx + pad && Math.abs(z - c.z) < c.hz + pad))
-    || (y <= WALL_H && edge(OUTLINE, x, z).d < pad);
+    || (y <= WALL_H && edge(OUTLINE, x, z).d < pad) || inHall(x, z, y, pad);
   const shoreSpots = [];
   along(POND_PTS, true, 3, (x, z, tx, tz) => {
     const p = { x: x + tz * 5, z: z - tx * 5 };
@@ -1119,7 +1289,7 @@ export function buildPark(scene) {
     perch: { x: ISLAND.x - 0.2 + 2.5, y: 6.2, z: ISLAND.z + 0.1 },
     // open ground around the pond, where everyone lines up for the boss
     shoreSpots,
-    // true when a body at height y with extra margin pad touches a collider or the border
+    // true when a body at height y with extra margin pad touches a collider, the border or the Eisstadion
     blocked,
     // pushes a position back until it is pad metres inside the border
     keepInside(p, pad) {
@@ -1130,7 +1300,7 @@ export function buildPark(scene) {
       }
     },
     obstacleHit: (from, delta, pad = 0) => Math.min(wallHit(from, delta, pad), obstacleHit(cols, from, delta, pad)),
-    projectileObstacleHit: (from, delta) => Math.min(wallHit(from, delta, 0), obstacleHit(projectileColliders, from, delta, 0)),
+    projectileObstacleHit: (from, delta) => Math.min(wallHit(from, delta, 0, HEDGE_H), obstacleHit(projectileColliders, from, delta, 0)),
     update(dt, t) { for (const u of updaters) u(dt, t); },
   };
 }
