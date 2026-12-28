@@ -61,6 +61,9 @@ jobs:
     environment:
       name: itch-io
       url: https://rupger.itch.io/zoo-park-warfare
+    env:
+      ITCH_PROJECT: rupger/zoo-park-warfare
+      ITCH_CHANNEL: html5
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -76,9 +79,14 @@ jobs:
           echo '2335971394ef6596f95ded0833e85ee28755e13761716ef4c91d6b11f69162f5  butler.zip' | sha256sum -c -
           unzip -q butler.zip -d tools
           chmod +x tools/butler
+      - name: Require an existing itch.io channel
+        shell: bash
+        run: |
+          curl -fsS --retry 3 "https://api.itch.io/wharf/latest?target=$ITCH_PROJECT&channel_name=$ITCH_CHANNEL" |
+            jq -e '.latest | strings | length > 0' >/dev/null
       - name: Publish browser build
         env:
           BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
         run: |
           test -n "$BUTLER_API_KEY" || { echo "::error::Set BUTLER_API_KEY in the itch-io environment."; exit 1; }
-          ./tools/butler push web rupger/zoo-park-warfare:html5 --userversion "$GITHUB_SHA" --if-changed --hidden
+          ./tools/butler push web "$ITCH_PROJECT:$ITCH_CHANNEL" --userversion "$GITHUB_SHA" --if-changed
