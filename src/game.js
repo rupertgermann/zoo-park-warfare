@@ -163,7 +163,8 @@ export function createGame({ scene, park, fx }) {
     if (t.isPlayer) amount *= g.diff.dmg;
     amount = Math.round(amount);
     t.hp -= amount;
-    t.anim.hurt = 1;
+    // everyone shoots at the boss at once: it reacts to the player only, one flash at a time
+    if (!t.isBoss || (src.isPlayer && t.anim.hurt === 0)) t.anim.hurt = 1;
     t.lastHitBy = src;
     src.stats.dmg += amount;
     if (!t.isBoss && dir && knock) {
@@ -736,7 +737,7 @@ export function createGame({ scene, park, fx }) {
     const b = g.boss, ai = g.bossAi;
     if (!b) return;
     b.anim.t += dt;
-    b.anim.hurt = Math.max(0, b.anim.hurt - dt * 4);
+    b.anim.hurt = Math.max(0, b.anim.hurt - dt * 3); // caps the hit flash at 3 per second, the limit for photosensitive players
     b.anim.attack = Math.max(0, b.anim.attack - dt * 1.5);
     b.anim.special = Math.max(0, b.anim.special - dt * 1.2);
     b.anim.dead = !b.alive;

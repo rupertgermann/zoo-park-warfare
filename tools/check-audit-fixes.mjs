@@ -404,6 +404,55 @@ try {
     await page.close();
     console.log('PASS enemy shots are slowed, player shots are not, and enemies hesitate on a new target');
   }
+
+  {
+    const { page, errors } = await openPage();
+    const flashes = await page.evaluate(() => {
+      const { app, game } = __pw;
+      app.test = true;
+      __pw.select('sittich');
+      __pw.startMatch();
+      app.paused = true;
+      const player = game.player, ally = game.actors[1];
+      const ctl = { wish: player.pos.clone().set(0, 0, 0), aim: player.pos.clone(), primary: false };
+      game.skipToBoss();
+      for (let i = 0; i < 600 && game.phase !== 'boss'; i++) game.update(1 / 60, ctl);
+      for (const actor of game.actors) if (actor !== player && !actor.isBoss) { actor.alive = false; actor.respawnT = 1e6; }
+      player.invulnT = 1e6;
+      const boss = game.boss, meshes = [];
+      boss.model.root.traverse(o => o.isMesh && meshes.push(o));
+      const body = meshes[0], normal = body.material;
+      function hit(owner) {
+        ctl.primary = true;
+        player.cdP = 0;
+        game.update(0, ctl);
+        ctl.primary = false;
+        const shot = game.projectiles.find(p => p.owner === player);
+        shot.owner = owner;
+        shot.pos.copy(game.center(boss));
+      }
+      function count(owner, frames, every) {
+        const hp = boss.hp;
+        let n = 0, white = false;
+        for (let i = 0; i < frames; i++) {
+          if (i % every === 0) hit(owner);
+          game.update(1 / 60, ctl);
+          const now = body.material !== normal;
+          if (now && !white) n++;
+          white = now;
+        }
+        if (boss.hp >= hp) throw new Error('No shot hit the boss');
+        return n;
+      }
+      return { ally: count(ally, 60, 10), single: count(player, 60, 60), rapid: count(player, 180, 5) };
+    });
+    assert.equal(flashes.ally, 0, 'the boss does not flash when someone else hits it');
+    assert.equal(flashes.single, 1, 'one player hit makes the boss flash once');
+    assert.ok(flashes.rapid >= 6 && flashes.rapid <= 9, `rapid player hits flash at most 3 times per second, got ${flashes.rapid} in 3 s`);
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log('PASS the boss flashes once per player hit, at most 3 times per second');
+  }
 } finally {
   await browser.close();
 }

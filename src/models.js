@@ -786,8 +786,8 @@ function animate(rig, st, dt, a) {
     rig.stars.position.y = H * 1.08 + Math.sin(t * 5) * 0.04 * H;
   }
 
-  // hit flash
-  const flash = hurt > 0.2 && Math.floor(t * 28) % 2 === 0;
+  // hit flash: animals blink, the big boss lights up once
+  const flash = rig.id === 'eisvogel' ? hurt > 0.6 : hurt > 0.2 && Math.floor(t * 28) % 2 === 0;
   if (flash !== st.flash) {
     st.flash = flash;
     for (const [mesh, original] of rig.meshes) mesh.material = flash ? FLASH : original;
