@@ -109,10 +109,10 @@ export const TEAM_COLORS = [0xffd23f, 0xff4f79, 0x3ddc97, 0x4fb3ff, 0xb77bff];
 
 export const RULES = { teams: 5, perTeam: 3, koToWin: 20, respawn: 3 };
 
-// Multipliers for rival bots and the boss; 'schwer' is the tuned baseline.
-// speed: bot movement, boss: boss flight speed, rate: attack cooldown, aim: aim error, dmg: damage taken by the player.
+// Multipliers for rival bots and the boss. Even 'schwer' slows them, so you can see an attack coming and react.
+// speed: bot movement, dashes, shots and summons, boss: boss flight speed, rate: attack cooldown, aim: aim error, dmg: damage taken by the player.
 export const DIFFICULTY = [
-  { id: 'leicht', speed: 0.72, boss: 0.85, rate: 1.7, aim: 2, dmg: 0.45, lives: 5 },
-  { id: 'mittel', speed: 0.86, boss: 0.93, rate: 1.3, aim: 1.4, dmg: 0.7, lives: 4 },
-  { id: 'schwer', speed: 1, boss: 1, rate: 1, aim: 1, dmg: 1, lives: 3 },
+  { id: 'leicht', speed: 0.5, boss: 0.6, rate: 2.4, aim: 2, dmg: 0.45, lives: 5 },
+  { id: 'mittel', speed: 0.6, boss: 0.65, rate: 1.85, aim: 1.4, dmg: 0.7, lives: 4 },
+  { id: 'schwer', speed: 0.7, boss: 0.7, rate: 1.4, aim: 1, dmg: 1, lives: 3 },
 ];
