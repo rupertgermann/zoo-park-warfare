@@ -387,19 +387,22 @@ try {
       player.pos.set(-15, 0, -20);
       rival.pos.set(-15, 0, -12);
       rival.cdS = 1e6;
+      rival.ai.react = 0; // used up in an earlier fight
       const ctl = { wish: player.pos.clone().set(0, 0, 0), aim: rival.pos.clone(), primary: false };
       const launchSpeed = ({ vel, owner }) => Math.hypot(vel.x, vel.y - 1.2, vel.z) / owner.spec.primary.speed;
-      for (let i = 0; !game.projectiles.length && i < 300; i++) game.update(1 / 60, ctl);
+      let wait = 0;
+      for (; !game.projectiles.length && wait < 5; wait += 1 / 60) game.update(1 / 60, ctl);
       const enemy = launchSpeed(game.projectiles[0]);
       ctl.primary = true;
       game.update(1 / 60, ctl);
-      return { enemy, player: launchSpeed(game.projectiles.find(shot => shot.owner === player)), expected: game.diff.speed };
+      return { wait, enemy, player: launchSpeed(game.projectiles.find(shot => shot.owner === player)), expected: game.diff.speed };
     });
     assert.ok(Math.abs(pace.enemy - pace.expected) < 0.01, `enemy shots fly at the difficulty's speed, got ${pace.enemy}`);
     assert.ok(Math.abs(pace.player - 1) < 0.01, `player shots keep full speed, got ${pace.player}`);
+    assert.ok(pace.wait >= 0.25, `an enemy hesitates before shooting at a new target, waited ${pace.wait}`);
     assert.deepEqual(errors, []);
     await page.close();
-    console.log('PASS enemy shots are slowed, player shots are not');
+    console.log('PASS enemy shots are slowed, player shots are not, and enemies hesitate on a new target');
   }
 } finally {
   await browser.close();

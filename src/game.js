@@ -618,6 +618,7 @@ export function createGame({ scene, park, fx }) {
         const score = t.isBoss ? 0 : d * (0.6 + t.hp / t.maxHp) * (t === ai.target ? 0.7 : 1) * (t.isPlayer ? 0.9 : 1);
         if (score < bs) { bs = score; best = t; }
       }
+      if (best !== ai.target) ai.react = rand(0.25, 0.6);
       ai.target = best;
       ai.goal = null;
       if (a.hp < a.maxHp * 0.35 && !a.isBoss) {
