@@ -58,7 +58,9 @@ Das erzeugt `dist/zoo-park-warfare.html`. Die Datei enthält das ganze Spiel. Al
 
 ## Auf GitHub Pages veröffentlichen
 
-Der [Deployment-Workflow](.github/workflows/pages.yml) baut und prüft die Einzeldatei bei jedem Pull Request gegen `master`. Bei jedem Push auf `master` laufen beide Schritte erneut, bevor das Spiel als `index.html` auf GitHub Pages erscheint. Schlägt einer der Schritte fehl, bleibt die bisherige Version online. Von Hand veröffentlichen kannst du im Tab **Actions** mit **Deploy game to GitHub Pages**.
+Führe `npm run check` aus, bevor du in `master` mergst. Die Prüfungen laufen nur auf deinem Rechner, nicht auf GitHub.
+
+Der [Deployment-Workflow](.github/workflows/pages.yml) baut die Einzeldatei bei jedem Push auf `master` und veröffentlicht sie als `index.html` auf GitHub Pages. Er testet das Spiel nicht. Schlägt der Build fehl, bleibt die bisherige Version online. Von Hand veröffentlichen kannst du im Tab **Actions** mit **Deploy game to GitHub Pages**.
 
 ## Entwicklerwerkzeuge
 
@@ -68,8 +70,11 @@ Starte für Browser-Werkzeuge, die den Dev-Server brauchen, `npm run dev`.
 
 | Befehl | Was er macht |
 |---|---|
+| `npm run check` | Baut die Einzeldatei und lässt `chat-lines`, `check-audit-fixes`, `playtest --ci` und `events` dagegen laufen. Dauert etwa 45 Sekunden. Braucht keinen Dev-Server |
 | `node tools/playtest.mjs <species>` | Spielt Menü, Match, Boss und Ergebnis durch, speichert Screenshots, schlägt bei Konsolenfehlern fehl |
 | `node tools/playtest.mjs --ci` | Prüft, ob die Einzeldatei bis zum Ergebnis spielbar ist. Führe zuerst `npm run build:html` aus. |
+| `node tools/check-audit-fixes.mjs` | Prüft Menü, Pause, Neustart, Kollisionen und Parkgrenze in der Einzeldatei. Führe zuerst `npm run build:html` aus. |
+| `node tools/events.mjs [species] [url]` | Spielt ein Match bis zum Boss durch und prüft, ob HUD, Chat und Sounds auf die Spielereignisse reagieren |
 | `node tools/sim/sim.mjs --n 4 --boss 2 [--diff leicht]` | Balance-Simulation mit Autopilot-Matches für jede Tierart |
 | `node tools/look.mjs <tag> [--dpr 2] [--lang de]` | Feste Screenshots von Menü, Match, Teich und Boss, mit Bildrate und Draw Calls |
 | `node tools/legs.mjs <tag> [neigung] [ids]` | Nahaufnahmen, die prüfen, ob die Beine am Körper sitzen |

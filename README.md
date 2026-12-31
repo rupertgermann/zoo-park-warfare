@@ -58,7 +58,9 @@ This writes `dist/zoo-park-warfare.html`. It contains the whole game: all models
 
 ## Publish to GitHub Pages
 
-The [deployment workflow](.github/workflows/pages.yml) builds and playtests the single-file version on every pull request against `master`. Every push to `master` runs both checks again before publishing the game to GitHub Pages as `index.html`. If either check fails, the previous version stays online. To republish by hand, run **Deploy game to GitHub Pages** from the **Actions** tab.
+Run `npm run check` before you merge into `master`. The checks run on your machine only, not on GitHub.
+
+The [deployment workflow](.github/workflows/pages.yml) builds the single-file version on every push to `master` and publishes it to GitHub Pages as `index.html`. It does not test the game. If the build fails, the previous version stays online. To republish by hand, run **Deploy game to GitHub Pages** from the **Actions** tab.
 
 ## Development tools
 
@@ -68,8 +70,11 @@ Start the dev server with `npm run dev` for the browser tools that use it.
 
 | Command | What it does |
 |---|---|
+| `npm run check` | Builds the single-file version and runs `chat-lines`, `check-audit-fixes`, `playtest --ci` and `events` against it. Takes about 45 seconds. Needs no dev server |
 | `node tools/playtest.mjs <species>` | Plays menu, match, boss and results, saves screenshots, fails on console errors |
 | `node tools/playtest.mjs --ci` | Checks that the single-file build plays through to the result. Run `npm run build:html` first. |
+| `node tools/check-audit-fixes.mjs` | Checks menu, pause, restart, collisions and the park border in the single-file build. Run `npm run build:html` first. |
+| `node tools/events.mjs [species] [url]` | Plays a match through the boss and checks that HUD, chat and sounds react to the game events |
 | `node tools/sim/sim.mjs --n 4 --boss 2 [--diff leicht]` | Balance simulation with autopilot matches for every species |
 | `node tools/look.mjs <tag> [--dpr 2] [--lang en]` | Fixed screenshots of menu, match, pond and boss, with frame rate and draw calls |
 | `node tools/legs.mjs <tag> [pitch] [ids]` | Close-ups that check where legs meet the body |

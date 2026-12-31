@@ -1,10 +1,10 @@
 // Plays one autopilot match through the boss and checks that game events reach their listeners:
 // the phases arrive in order, combat events fire, the HUD, chat and sounds react.
-// node tools/events.mjs [species]   (needs npm run dev)
+// node tools/events.mjs [species] [url]   (needs npm run dev unless a url is given)
 import assert from 'node:assert/strict';
 import { launch } from './chrome.mjs';
 
-const species = process.argv[2] ?? 'gans';
+const [species = 'gans', url = 'http://localhost:5199'] = process.argv.slice(2);
 const TYPES = ['phase', 'countdown', 'damage', 'ko', 'attack', 'special', 'specialReady', 'noTarget', 'jump', 'splash', 'pickup', 'respawn',
   'explode', 'summonHit', 'bossEnraged', 'bossVolley', 'bossTarget', 'bossDive', 'bossLand'];
 
@@ -14,7 +14,7 @@ const errors = [];
 page.on('console', m => m.type() === 'error' && errors.push(m.text()));
 page.on('pageerror', e => errors.push(e.message));
 
-await page.goto('http://localhost:5199');
+await page.goto(url);
 await page.waitForFunction(() => window.__pw);
 await page.evaluate(({ species, TYPES }) => {
   const audio = __pw.audio;

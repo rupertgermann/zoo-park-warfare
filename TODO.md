@@ -7,7 +7,7 @@ Offene Themen aus dem Konzept-Abgleich vom 27.12.2026, ein Eintrag je GitHub-Tic
 - [ ] [Game Feel](https://github.com/rupertgermann/zoo-park-warfare/issues/18): Eingabepuffer, Gewicht, Landung, Gamepad
 - [ ] [Audio](https://github.com/rupertgermann/zoo-park-warfare/issues/32): Umgebungsgeräusche, getrennte Regler, dynamische Musik
 - [ ] [Interface](https://github.com/rupertgermann/zoo-park-warfare/issues/21): Farbfehlsichtigkeit, Einstellungen im Menü, Orientierung
-- [ ] [Simulation und Tests](https://github.com/rupertgermann/zoo-park-warfare/issues/22): fester Zeitschritt, Seed, CI-Prüfungen
+- [ ] [Simulation und Tests](https://github.com/rupertgermann/zoo-park-warfare/issues/22): fester Zeitschritt, Seed, lokale Prüfungen
 - [ ] [Reaktionsverhalten](https://github.com/rupertgermann/zoo-park-warfare/issues/20): Meldung ohne WebGL, Hinweis auf Touch-Geräten
 
 ## Danach: mehr Tiefe und Sicherheit
