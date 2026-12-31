@@ -139,6 +139,8 @@ export function createGame({ scene, park, fx }) {
   const center = (a, out = v1) => out.set(a.pos.x, a.pos.y + a.model.height * 0.5, a.pos.z);
   // bots fighting against the player; allies and the player keep full stats
   const rival = a => !a.isPlayer && a.team !== g.player.team;
+  // factor on everything a rival sends at you: running, dashes, shots and summons
+  const pace = a => rival(a) ? g.diff.speed : 1;
   const fighting = () => g.phase === 'match' || g.phase === 'boss';
 
   // ---------- pools ----------
@@ -253,12 +255,12 @@ export function createGame({ scene, park, fx }) {
     emit('attack', a);
     if (p.kind === 'shot') {
       const from = muzzle(a);
-      const vel = v1.copy(aim).sub(from).normalize().multiplyScalar(p.speed).clone();
+      const vel = v1.copy(aim).sub(from).normalize().multiplyScalar(p.speed * pace(a)).clone();
       vel.y += 1.2;
       spawnProjectile(a, { model: p.model, pos: from, vel, dmg, gravity: 2.5, spin: p.spin || 0 });
     } else if (p.kind === 'lob') {
       const from = muzzle(a);
-      spawnProjectile(a, { model: p.model, pos: from, vel: ballistic(from, aim, p.speed, 18), dmg, gravity: 18, splash: p.splash, life: 3 });
+      spawnProjectile(a, { model: p.model, pos: from, vel: ballistic(from, aim, p.speed * pace(a), 18), dmg, gravity: 18, splash: p.splash, life: 3 });
     } else {
       if (p.lunge) lunge(a, aim, p);
       if (hitArc(a, p.range, p.arc, dmg, p.knock) && a.isPlayer) g.hitstop = Math.max(g.hitstop, 0.035);
@@ -308,8 +310,8 @@ export function createGame({ scene, park, fx }) {
     switch (s.kind) {
       case 'dash': {
         const dir = s.dir === 'move' && wish && wish.lengthSq() > 0.1 ? wish.clone().normalize() : f.clone();
-        a.dashV.copy(dir).multiplyScalar(DASH_SPEED);
-        a.dashT = s.dist / DASH_SPEED;
+        a.dashV.copy(dir).multiplyScalar(DASH_SPEED * pace(a));
+        a.dashT = s.dist / (DASH_SPEED * pace(a));
         a.dashHit.clear();
         if (s.dmg === 0) a.invulnT = Math.max(a.invulnT, a.dashT + 0.15);
         break;
@@ -353,7 +355,7 @@ export function createGame({ scene, park, fx }) {
         break;
       case 'bomb': {
         const from = muzzle(a);
-        spawnProjectile(a, { model: s.model, pos: from, vel: ballistic(from, aim, s.speed, 18), dmg: s.dmg, gravity: 18, splash: s.radius, life: 3, r: 0.6, knock: 10, spin: 6 });
+        spawnProjectile(a, { model: s.model, pos: from, vel: ballistic(from, aim, s.speed * pace(a), 18), dmg: s.dmg, gravity: 18, splash: s.radius, life: 3, r: 0.6, knock: 10, spin: 6 });
         break;
       }
     }
@@ -385,7 +387,7 @@ export function createGame({ scene, park, fx }) {
       emit('splash', a);
     }
     a.inWater = water && a.pos.y < 0.3;
-    let speed = s.speed * (rival(a) ? g.diff.speed : 1) * (a.inWater ? (s.swims ? (s.swimMult || 1.2) : 0.55) : 1);
+    let speed = s.speed * pace(a) * (a.inWater ? (s.swims ? (s.swimMult || 1.2) : 0.55) : 1);
     if (a.diveT > 0 || a.rageT > 0) speed *= s.special.boost;
     const wish = canAct ? c.wish : v1.set(0, 0, 0);
     const accel = a.knockT > 0 ? 2 : a.onGround || a.inWater ? 14 : 5;
@@ -563,7 +565,7 @@ export function createGame({ scene, park, fx }) {
           const dir = v1.set(c.x - m.position.x, sp.fly ? c.y + 0.6 - m.position.y : 0, c.z - m.position.z);
           const d = dir.length();
           if (sp.fly) dir.x += Math.sin(s.life * 9 + s.ang) * 3;
-          m.position.addScaledVector(dir.normalize(), sp.speed * dt);
+          m.position.addScaledVector(dir.normalize(), sp.speed * pace(s.owner) * dt);
           m.rotation.y = Math.atan2(dir.x, dir.z);
           if (sp.fly) {
             m.position.y += Math.sin(s.life * 14) * 0.03;
@@ -646,7 +648,7 @@ export function createGame({ scene, park, fx }) {
       c.wish.copy(to).multiplyScalar(toward).add(side);
       if (c.wish.lengthSq() > 1) c.wish.normalize();
       // aim with lead + error that shrinks when close
-      const lead = Math.min(0.6, d / (p.speed || 30));
+      const lead = Math.min(0.6, d / ((p.speed || 30) * pace(a)));
       const err = (0.4 + d * 0.06) * (rival(a) ? g.diff.aim : 1);
       center(t, c.aim);
       c.aim.x += t.vel.x * lead + rand(-err, err);

@@ -368,6 +368,39 @@ try {
     await page.close();
     console.log('PASS reused damage labels keep their targets and aggregate consecutive hits');
   }
+
+  {
+    const { page, errors } = await openPage();
+    const pace = await page.evaluate(() => {
+      const { app, game } = __pw;
+      app.test = true;
+      __pw.select('kraehe');
+      let rival;
+      do {
+        __pw.startMatch();
+        rival = game.actors.find(actor => actor.team > 0 && actor.spec.primary.kind === 'shot');
+      } while (!rival);
+      app.paused = true;
+      game.phase = 'match';
+      const player = game.player;
+      for (const actor of game.actors) if (actor !== player && actor !== rival) { actor.alive = false; actor.respawnT = 1e6; }
+      player.pos.set(-15, 0, -20);
+      rival.pos.set(-15, 0, -12);
+      rival.cdS = 1e6;
+      const ctl = { wish: player.pos.clone().set(0, 0, 0), aim: rival.pos.clone(), primary: false };
+      const launchSpeed = ({ vel, owner }) => Math.hypot(vel.x, vel.y - 1.2, vel.z) / owner.spec.primary.speed;
+      for (let i = 0; !game.projectiles.length && i < 300; i++) game.update(1 / 60, ctl);
+      const enemy = launchSpeed(game.projectiles[0]);
+      ctl.primary = true;
+      game.update(1 / 60, ctl);
+      return { enemy, player: launchSpeed(game.projectiles.find(shot => shot.owner === player)), expected: game.diff.speed };
+    });
+    assert.ok(Math.abs(pace.enemy - pace.expected) < 0.01, `enemy shots fly at the difficulty's speed, got ${pace.enemy}`);
+    assert.ok(Math.abs(pace.player - 1) < 0.01, `player shots keep full speed, got ${pace.player}`);
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log('PASS enemy shots are slowed, player shots are not');
+  }
 } finally {
   await browser.close();
 }
